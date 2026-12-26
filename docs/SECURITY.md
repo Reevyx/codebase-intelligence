@@ -54,4 +54,5 @@ Riesgos que quedan:
 - La detección de secretos se basa en patrones y entropía. Puede fallar.
 - `/api/fs` permite recorrer los nombres de las carpetas del equipo desde la propia interfaz.
 - El índice de `data/` guarda el código analizado sin cifrar.
+- La página web guarda en el navegador, sin cifrar, el índice y los archivos de texto de cada proyecto; de los sensibles, como `.env`, solo el nombre. Quien use ese mismo perfil del navegador puede verlos. «Quitar» los borra.
 - No se ha hecho una auditoría externa.

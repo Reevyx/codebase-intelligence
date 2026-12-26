@@ -641,4 +641,5 @@ def _remove_tree(path: Path) -> None:
         os.chmod(p, 0o700)
         fn(p)
 
-    shutil.rmtree(path, onexc=retry)
+    if path.exists():  # puede haberse borrado a mano o, en el navegador, no haberse traído aún a la memoria
+        shutil.rmtree(path, onexc=retry)

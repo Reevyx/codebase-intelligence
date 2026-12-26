@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { analyze, api, type Capabilities, message, type Notes, type Profile, type Project, query, type Run, type SymbolInfo, useApi, WEB } from "./api";
 import { Home } from "./Home";
 import { Icon, type IconName } from "./icons";
 import { Inspector } from "./Inspector";
-import { useNav, type View } from "./nav";
+import { forget, keep } from "./memory";
+import { toHash, useNav, type View } from "./nav";
 import { PicksProvider, usePicks } from "./picks";
 import { Empty, Failure, KIND, Loading, num, useTheme } from "./ui";
 import { Ask } from "./views/Ask";
@@ -28,19 +29,26 @@ const MAIN: [View, string, IconName][] = [["resumen", "Resumen", "vista"], ["pie
 const MORE: [View, string][] = [["codigo", "Código"], ["detalles", "Cifras"], ["arquitectura", "Carpetas"], ["grafo", "Grafo"], ["rutas", "API y flujos"], ["diagnosticos", "Diagnósticos"], ["dependencias", "Dependencias"],
   ["pruebas", "Pruebas"], ["versiones", "Versiones"], ["informe", "Informe"], ["ajustes", "Ajustes"]];
 
+const Keep = import.meta.env.MODE === "web" ? lazy(() => import("./engine/Keep")) : null;
+/** Lista de la última visita: se enseña mientras el motor de la página despierta. */
+const before = (): Project[] | undefined => { try { return WEB ? JSON.parse(localStorage.getItem("proyectos") ?? "[]") as Project[] : undefined; } catch { return []; } };
+
 export function App() {
   const nav = useNav();
   const projects = useApi<Project[]>("/projects");
   const caps = useApi<Capabilities>("/capabilities");
   const [note, setNote] = useState<{ id: number; text: string } | null>(null);
-  const current = projects.data?.find((p) => p.id === nav.project);
+  const [old] = useState(before);
+  const list = projects.data ?? old;
+  useEffect(() => { if (WEB && projects.data) try { localStorage.setItem("proyectos", JSON.stringify(projects.data.filter((p) => p.last_run))); } catch { /* sin espacio: solo tarda más en aparecer */ } }, [projects.data]);
+  const current = list?.find((p) => p.id === nav.project);
   if (projects.error && !WEB) return <main className="solo"><Failure text={projects.error} retry={projects.reload} /></main>;
   if (!projects.data && !WEB) return <main className="solo"><Loading what="Conectando con el servidor local" /></main>;
-  if (!current) return <Home projects={projects.data ?? []} missing={nav.project !== null && !!projects.data && !projects.loading} onAdded={(id, text) => { setNote(text ? { id, text } : null); projects.reload(); nav.select(id); }} />;
-  return <PicksProvider key={current.id} project={current.id}><Workspace project={current} caps={caps.data} reload={projects.reload} note={note?.id === current.id ? note.text : ""} /></PicksProvider>;
+  if (!current) return <Home projects={list ?? []} reload={projects.reload} missing={nav.project !== null && !!projects.data && !projects.loading} onAdded={(id, known, text) => { if (!known) forget(id); setNote(text ? { id, text } : null); projects.reload(); nav.select(id); }} />;
+  return <PicksProvider key={current.id} project={current.id}><Workspace project={current} caps={caps.data} reload={projects.reload} waking={!projects.data} note={note?.id === current.id ? note.text : ""} /></PicksProvider>;
 }
 
-function Workspace({ project, caps, reload, note }: { project: Project; caps?: Capabilities; reload: () => void; note: string }) {
+function Workspace({ project, caps, reload, note, waking }: { project: Project; caps?: Capabilities; reload: () => void; note: string; waking: boolean }) {
   const nav = useNav();
   const theme = useTheme();
   const picks = usePicks();
@@ -65,6 +73,11 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
     api<Run[]>(`/projects/${project.id}/runs`).then((r) => { if (r.length === 0 || r.some((x) => x.status === "running" && x.ref === (project.settings.head ?? ""))) void start(); else setIdle(true); }, () => setIdle(true));
   }, [project.id, project.settings.head, start]);
 
+  const { view: section, params } = nav;
+  useEffect(() => {
+    const name = section === "piezas" && params.archivo ? params.archivo.split("/").pop()! : [...MAIN, ...MORE].find(([id]) => id === section)?.[1] ?? "Replicar con IA";
+    keep("sitio", project.id, { hash: toHash({ project: project.id, view: section, params }), when: Date.now(), label: name.includes(".") ? name : `«${name}»` });
+  }, [project.id, section, params]);
   const base = `/projects/${project.id}`;
   const v = run && { base, run: run.id, project: project.id };
   const profile = useApi<Profile>(v ? `${base}/profile?${query({ run: v.run })}` : null);
@@ -78,7 +91,7 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
   const view = (p: ViewProps): React.ReactNode => {
     if (MAIN.some(([id]) => id === nav.view && id !== "preguntar") || nav.view === "replicar") {
       if (profile.error) return <Failure text={profile.error} retry={profile.reload} />;
-      if (!q) return <Loading what="Ordenando las piezas" />;
+      if (!q) return <Loading what={waking ? "Recuperando lo que examinaste" : "Ordenando las partes"} />;
       const all = { ...p, profile: q, notes: notes.data };
       if (nav.view === "piezas") return <Pieces {...all} />;
       if (nav.view === "juego") return <Game {...all} />;
@@ -90,7 +103,7 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
       preguntar: () => <Ask {...p} caps={caps} />, arquitectura: () => <Architecture {...p} />, grafo: () => <Graph {...p} />, detalles: () => <Details {...p} />,
       codigo: () => <Explorer {...p} />, rutas: () => <Routes {...p} />, diagnosticos: () => <Findings {...p} />, dependencias: () => <Dependencies {...p} />,
       pruebas: () => <TestsView {...p} />, versiones: () => <Versions {...p} cloned={!!project.settings.head} />, informe: () => <Report {...p} name={project.name} />,
-      ajustes: () => <SettingsView {...p} caps={caps} info={project} onRemoved={() => { nav.select(null); reload(); }} />,
+      ajustes: () => <SettingsView {...p} caps={caps} info={project} onRemoved={() => { nav.select(null); reload(); forget(project.id); }} />,
     } as Partial<Record<View, () => React.ReactNode>>)[nav.view]?.();
   };
   const tab = (id: View, name: string, icon?: IconName) => <button key={id} disabled={!run} aria-current={nav.view === id ? "page" : undefined} onClick={() => nav.go(id)}>{icon && <Icon name={icon} />}{name}</button>;
@@ -111,6 +124,7 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
       <main id="principal">
         {error && <Failure text={error} retry={start} />}
         {note && <p className="banner">{note}</p>}
+        {Keep && !waking && <Suspense><Keep alert /></Suspense>}
         {v ? <div className="view" key={`${nav.view}-${v.run}`}>{view(v)}</div>
           : active ? <First run={active} name={project.name} />
           : !idle ? <Loading what="Abriendo el proyecto" />

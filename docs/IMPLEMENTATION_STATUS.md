@@ -7,6 +7,7 @@ Actualizado: 2026-12-26.
 | Función | Cómo se comprobó |
 |---|---|
 | Página web que analiza carpetas, ZIP y GitHub en la pestaña | Navegador, con tres repositorios públicos; mismas cifras que la aplicación (`web/paridad.py`) |
+| Recordar lo examinado: proyectos, sección y archivo donde se dejó, archivos leídos y partes elegidas | Navegador: cerrar y volver, recargar dos veces seguidas, dos y tres pestañas, quitar sin abrir. No se ha probado con el navegador sin espacio |
 | Aplicación para Windows sin instalar Python, Node ni Git | Ejecutable real, con un PATH vacío: abrir, analizar, descargar de GitHub, cerrar |
 | Encargo para una IA: todo o por piezas, tres niveles de parecido | Seis juegos de Godot y ocho de Unity reconstruidos solo con el texto y comparados con el original. Tres de Godot se ejecutaron; los de Unity solo se compilaron (`docs/TESTING.md`). **No se ha medido cuánto lo respeta cada IA, ni se ha abierto una réplica en Unity, ni se ha reconstruido un proyecto de Unreal** |
 | Proyectos de Godot, Unity y Unreal | Proyectos públicos reales de cada motor y pruebas del servidor |
@@ -46,4 +47,4 @@ Actualizado: 2026-12-26.
 
 ## Última comprobación
 
-26 de diciembre de 2026. Servidor: 329 pruebas superadas y 1 omitida, porque exFAT no admite enlaces. Interfaz: 13 de componentes, 13 de la aplicación en navegador y 6 de la página web. Sin errores de ruff, mypy ni TypeScript. Las 2 de rendimiento no se han repetido desde el día 25.
+26 de diciembre de 2026. Servidor: 345 pruebas superadas y 1 omitida, porque exFAT no admite enlaces. Interfaz: 18 de componentes, 13 de la aplicación en navegador y 8 de la página web. Sin errores de ruff, mypy ni TypeScript. Las 2 de rendimiento no se han repetido desde el día 25.

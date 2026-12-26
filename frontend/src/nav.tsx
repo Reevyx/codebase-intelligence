@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { type Place, recall } from "./memory";
 
 export const VIEWS = ["resumen", "piezas", "juego", "mapa", "replicar", "detalles", "preguntar", "arquitectura", "grafo", "codigo", "rutas", "diagnosticos", "dependencias", "pruebas", "versiones", "informe", "ajustes"] as const;
 export type View = (typeof VIEWS)[number];
@@ -58,7 +59,11 @@ export function NavProvider({ children }: { children: React.ReactNode }) {
       set: (params) => to({ ...loc, params: { ...loc.params, ...params } }),
       open: (path, line = 1, end) => to({ ...loc, params: { ...loc.params, sym: "", at: `${path}:${line}${end && end > line ? `-${end}` : ""}` } }),
       inspect: (id) => to({ ...loc, params: { ...loc.params, sym: id, at: id.startsWith("file:") ? `${id.slice(5)}:1` : "" } }),
-      select: (project) => to({ project, view: "resumen", params: {} }),
+      select: (project) => {  // se vuelve al punto donde se dejó
+        const last = project ? recall<Place>("sitio", project) : null;
+        const l = last ? parseHash(last.hash) : null;
+        to(l && l.project === project ? l : { project, view: "resumen", params: {} });
+      },
     };
   }, [loc]);
   return <Ctx.Provider value={nav}>{children}</Ctx.Provider>;

@@ -20,6 +20,7 @@ scripts\test.ps1 -Perf      # añade el benchmark
 | `test_execution.py` | Permisos, plan, traza falsificada y contraste. Las `sandbox` usan el entorno real con código hostil, y se omiten si no está preparado. |
 | `test_games.py` | Godot, Unity, Unreal, juegos instalados, piezas y encargos. |
 | `test_api.py`, `test_ai.py`, `test_research.py` | API, IA simulada e investigación. Una prueba `live` consulta internet. |
+| `test_web.py` | Guardar y recuperar en el navegador: sin secretos, sin proyectos a medias y con datos dañados. |
 | `test_perf.py` | Benchmark (`-m perf`). |
 | `frontend/src/app.test.tsx` | Navegación, texto sin HTML, errores y consentimiento de IA. |
 | `frontend/e2e-web/web.spec.ts` | La página publicada. |
@@ -260,7 +261,7 @@ En estos dos no hay relaciones anotadas a mano, así que solo se conoce la cober
 ```powershell
 cd frontend
 npm run build:web      # reúne el motor y compila en dist-web
-npm run e2e:web        # carpeta, ZIP, tres repositorios de GitHub y teléfono; con WEB_URL prueba la publicada
+npm run e2e:web        # carpeta, ZIP, tres repositorios de GitHub y teléfono; volver y dos pestañas; con WEB_URL prueba la publicada
 cd ..
 backend\.venv\Scripts\python web\paridad.py CARPETA   # compara el resultado con el de escritorio
 ```

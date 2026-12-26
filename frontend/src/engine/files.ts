@@ -1,3 +1,4 @@
+import type { Project } from "../api";
 import { call, ENGINE_BASE, request } from "./client";
 
 /** Un proyecto elegido por la persona: la lista completa de nombres y cómo leer cada archivo cuando haga falta. */
@@ -128,7 +129,12 @@ export async function fromGitHub(url: string, tell: Tell): Promise<Bundle> {
 }
 
 /** Entrega al motor los archivos que pide y crea el proyecto. Devuelve su número. */
-export async function load(b: Bundle, tell: Tell): Promise<{ id: number; note: string }> {
+export async function load(b: Bundle, tell: Tell): Promise<{ id: number; note: string; known?: boolean }> {
+  if (b.commit) {  // la misma versión ya examinada se vuelve a abrir tal cual
+    const list = JSON.parse((await request("GET", "/projects"))[2]) as Project[];
+    const same = list.find((p) => p.origin === b.origin && p.last_run?.meta.git?.commit === b.commit!.sha);
+    if (same) return { id: same.id, note: "", known: true };
+  }
   tell("Preparando el motor");
   const plan = await call<{ root: string; read: string[]; heads: string[]; dropped: number }>("plan", [b.name, JSON.stringify(b.listing), JSON.stringify(b.ignores), b.origin !== "local"]);
   const step = paced(tell);

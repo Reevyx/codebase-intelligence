@@ -70,6 +70,8 @@ La página publicada no tiene servidor. Un *worker* carga Python compilado a Web
 - `web/montar.py` reúne el motor en `frontend/engine/`, con cada descarga fijada por su sha256. Todo se sirve desde la propia página.
 - `web/wheels/` contiene los analizadores de tree-sitter compilados a WebAssembly; `web/ruedas.sh` explica cómo se hicieron.
 - `frontend/src/engine/files.ts` lee la carpeta, el ZIP o GitHub. Primero entrega la lista de nombres; el motor responde qué archivos necesita y solo esos se leen.
+- `frontend/src/engine/worker.ts` guarda en IndexedDB (`codebase-intelligence`) una copia del índice y un ZIP por proyecto. Al volver carga el índice; los archivos de cada proyecto se traen al abrirlo. Escribe una sola pestaña, la que tiene el turno (`navigator.locks`). Si al recibirlo ve que otra guardó cambios, no escribe y pide recargar.
+- `frontend/src/memory.ts` recuerda en la interfaz dónde se quedó la persona, los archivos leídos, las partes elegidas y las opciones del encargo. La aplicación también lo usa.
 
 ## Aplicación para Windows
 

@@ -3,6 +3,7 @@ import { type Explained, type ExplainedFunction, type FileContent, type Notes, t
 import type { ProfileProps } from "../App";
 import { CodeView } from "../CodeView";
 import { Icon } from "../icons";
+import { useSeen } from "../memory";
 import { useNav } from "../nav";
 import { usePicks } from "../picks";
 import { byRole, RoleIcon, roleOf, roleText } from "../roles";
@@ -13,11 +14,16 @@ const fileName = (path: string) => path.split("/").pop()!;
 interface Mark { line: number; end: number }
 
 /** Lector: a la izquierda las partes, en el centro para qué sirve cada cosa y a la derecha su código. */
-export function Pieces({ profile: q, notes, base, run }: ProfileProps) {
+export function Pieces({ profile: q, notes, base, run, project }: ProfileProps) {
   const nav = useNav();
   const [filter, setFilter] = useState("");
+  const total = q.pieces.reduce((n, p) => n + p.files.length, 0);
+  const seen = useSeen(project, total);
+  const opened = nav.params.archivo ?? "";
+  useEffect(() => { if (opened && q.pieces.some((p) => p.files.some((f) => f.path === opened))) seen.mark(opened); });
+  const count = q.pieces.reduce((n, p) => n + p.files.filter((f) => seen.paths.has(f.path)).length, 0);
   if (!q.pieces.length) return <div className="page"><h1>Código explicado</h1><Empty title="No hay código que explicar"><p>{q.kind === "installed" ? "El código de este juego va compilado y no se abre." : "Este proyecto no tiene archivos de código reconocidos."}</p></Empty></div>;
-  const file = nav.params.archivo ?? "";
+  const file = opened;
   const current = q.pieces.find((p) => p.files.some((f) => f.path === file)) ?? q.pieces.find((p) => p.id === nav.params.pieza) ?? byRole(q.pieces)[0]![1][0]!;
   const low = filter.trim().toLowerCase();
   const hits = (p: Piece) => (!low || p.title.toLowerCase().includes(low) ? p.files : p.files.filter((f) => f.path.toLowerCase().includes(low)));
@@ -27,11 +33,12 @@ export function Pieces({ profile: q, notes, base, run }: ProfileProps) {
     <div className="reader">
       <nav className="outline" aria-label="Partes del proyecto">
         <h1>Código explicado</h1>
+        {count > 0 && <p className="muted read">Has leído {count} de {plural(total, "archivo", "archivos")}</p>}
         <input type="search" aria-label="Filtrar partes y archivos" placeholder="Filtrar" value={filter} onChange={(e) => setFilter(e.target.value)} />
         {groups.map(([role, ps]) => <section key={role}><h2 style={{ "--c": `var(--r-${role})` } as React.CSSProperties}>{roleText(role, isGame(q))[0]}</h2>
           <ul>{ps.map((p) => <li key={p.id}>
             <button className="outline-part" aria-expanded={p === current || !!low} aria-current={p === current && !file ? "true" : undefined} onClick={() => open(p)}>{p.title}</button>
-            {(p === current || !!low) && <ul>{hits(p).map((f) => <li key={f.path}><button aria-current={f.path === file ? "true" : undefined} title={f.path} onClick={() => open(p, f.path)}>{fileName(f.path)}</button></li>)}</ul>}
+            {(p === current || !!low) && <ul>{hits(p).map((f) => <li key={f.path}><button aria-current={f.path === file ? "true" : undefined} title={f.path} onClick={() => open(p, f.path)}>{fileName(f.path)}{seen.paths.has(f.path) && f.path !== file && <><Icon name="hecho" size={14} /><span className="sr-only"> (leído)</span></>}</button></li>)}</ul>}
           </li>)}</ul></section>)}
         {groups.length === 0 && <p className="muted">Ninguna coincide.</p>}
       </nav>

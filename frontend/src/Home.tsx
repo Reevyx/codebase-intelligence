@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api, DOWNLOAD_URL, message, type Project, query, REPO_URL, useApi, WEB } from "./api";
 import { Icon } from "./icons";
-import { useNav } from "./nav";
+import { Recent } from "./Recent";
 import { type Activity, Work } from "./Work";
 import { Failure, Loading, num, useTheme } from "./ui";
 
 interface Listing { path: string; parent: string | null; entries: { name: string; path: string; repo: boolean; archive: boolean }[] }
 interface Game { name: string; path: string; store: string }
 type Step = { done?: number; total?: number; activity: Activity };
-type Open = (work: (tell: (text: string, done?: number, total?: number, what?: string) => void) => Promise<{ id: number; note?: string } | null>) => Promise<void>;
+type Open = (work: (tell: (text: string, done?: number, total?: number, what?: string) => void) => Promise<{ id: number; note?: string; known?: boolean; last_run?: unknown } | null>) => Promise<void>;
 
 const EXAMPLES: [string, string, string][] = [
   ["Un juego 3D", "Godot, disparos en tercera persona", "https://github.com/gdquest-demos/godot-4-3d-third-person-controller"],
@@ -16,14 +16,13 @@ const EXAMPLES: [string, string, string][] = [
   ["Un servidor", "Python y FastAPI", "https://github.com/nsidnev/fastapi-realworld-example-app"],
 ];
 
-export function Home({ projects, missing, onAdded }: { projects: Project[]; missing: boolean; onAdded: (id: number, note?: string) => void }) {
-  const nav = useNav();
+export function Home({ projects, missing, onAdded, reload }: { projects: Project[]; missing: boolean; onAdded: (id: number, known: boolean, note?: string) => void; reload: () => void }) {
   const theme = useTheme();
   const [step, setStep] = useState<Step | null>(null);
   const [error, setError] = useState("");
   const open: Open = async (work) => {
     setError("");
-    try { const r = await work((text, done, total, what) => setStep((s) => next(s, text, done, total, what))); if (r) onAdded(r.id, r.note); } catch (e) { setError(message(e)); } finally { setStep(null); }
+    try { const r = await work((text, done, total, what) => setStep((s) => next(s, text, done, total, what))); if (r) onAdded(r.id, r.known ?? !!r.last_run, r.note); } catch (e) { setError(message(e)); } finally { setStep(null); }
   };
   return (
     <main className="home">
@@ -31,12 +30,10 @@ export function Home({ projects, missing, onAdded }: { projects: Project[]; miss
       <div className="home-start"><div>
       <h1>Entiende para qué sirve cada parte de un proyecto o un juego</h1>
       <p className="lead">Elige una carpeta. Te explica el código archivo por archivo y función por función, y prepara un encargo para que una IA lo recree.</p>
-      {missing && !step && <p className="banner">{WEB ? "Ese proyecto ya no está abierto: la página olvida todo al recargar o cerrar la pestaña." : "Ese proyecto ya no existe. Elige otro."}</p>}
+      {missing && !step && <p className="banner">{WEB ? "Ese proyecto no está guardado en este navegador. Vuelve a abrirlo." : "Ese proyecto ya no existe. Elige otro."}</p>}
       {error && <Failure text={error} />}
       {step ? <Busy {...step} /> : WEB ? <WebOpen open={open} /> : <LocalOpen open={open} />}
-      </div><Sample /></div>
-      {projects.length > 0 && <section><h2>Tus proyectos</h2><ul className="cards">{projects.map((p) => <li key={p.id}><button className="card" onClick={() => nav.select(p.id)}><b>{p.name}</b>
-        <span>{p.last_run?.meta.label ?? "Sin analizar"}</span><small>{p.last_run ? `${num(p.last_run.meta.files)} archivos` : p.root}</small></button></li>)}</ul></section>}
+      </div>{projects.length ? <Recent projects={projects} reload={reload} /> : <Sample />}</div>
       {WEB && <WebNotes />}
     </main>
   );
@@ -145,7 +142,7 @@ function WebOpen({ open }: { open: Open }) {
 
 const WebNotes = () => (
   <section className="get-app">
-    <div><h2>Aplicación para Windows</h2><p>Reconoce tus juegos instalados con un clic, recuerda tus proyectos, compara versiones y no depende del navegador.</p></div>
+    <div><h2>Aplicación para Windows</h2><p>Reconoce tus juegos instalados con un clic, abre proyectos más grandes, compara versiones y no depende del navegador.</p></div>
     <a className="button big" href={DOWNLOAD_URL}><Icon name="bajar" size={20} />Descargar</a>
   </section>
 );

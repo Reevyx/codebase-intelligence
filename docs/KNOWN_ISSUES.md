@@ -40,7 +40,10 @@
 
 ## Página web
 
-- Olvida los proyectos al recargar.
+- Recuerda los proyectos solo en el navegador donde se abrieron. Se pierden si se borran sus datos o en una ventana privada, y el navegador puede borrarlos si le falta espacio.
+- Con la página abierta en dos pestañas solo guarda una; la otra lo avisa.
+- Un proyecto guardado es una copia de cuando se abrió: para ver cambios hay que abrir la carpeta otra vez.
+- Al cambiar la versión del índice, lo guardado se descarta y hay que analizar de nuevo.
 - GitHub limita las consultas sin cuenta a unas 60 por hora y conexión. Cada proyecto gasta dos.
 - En proyectos muy grandes algunos archivos no caben en la memoria de la pestaña. La página avisa cuántos.
 - Sin comparación de versiones, investigación de dependencias, IA conectada ni ejecución de pruebas.
@@ -48,6 +51,7 @@
 
 ## Aplicación para Windows
 
+- Un programa propio que use la API local y pida cerrar la conexión en cada petición puede sufrir cortes en respuestas grandes. Con la conexión abierta, como hacen los navegadores, no hubo ninguno en 200.
 - No está firmada: Windows y el antivirus pueden avisar o tardar medio minuto en revisarla la primera vez.
 - Solo Windows de 64 bits. Comprobada en un único equipo con Windows 11.
 - La ejecución aislada de pruebas y el proveedor `anthropic` solo están en la instalación desde el código fuente.

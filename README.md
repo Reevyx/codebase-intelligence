@@ -39,7 +39,7 @@ Que la IA consiga un resultado idéntico depende de ella y del tamaño del proye
 |---|---|---|
 | Instalar | Nada | Descomprimir y abrir |
 | Tus archivos | Se leen dentro de la pestaña; no se suben | Se leen en tu equipo |
-| Recordar proyectos | No: se olvidan al recargar | Sí |
+| Recordar proyectos y por dónde ibas | Sí, en ese navegador. Se pierde si borras sus datos | Sí |
 | Encontrar tus juegos instalados | No | Sí |
 | Comparar versiones, investigar dependencias y usar una IA conectada | No | Sí |
 

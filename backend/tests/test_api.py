@@ -222,3 +222,18 @@ def test_github_without_git_installed(client, monkeypatch, tmp_path, status, exp
         assert (Path(r.json()["root"]) / "backend/app/db.py").is_file()
         client.delete(f"/api/projects/{r.json()['id']}")
     assert list(folder.iterdir()) == []
+
+
+def test_a_new_project_never_shows_what_the_removed_one_had(client, tmp_path):
+    seen = []
+    for name in ("uno", "dos"):
+        root = tmp_path / name
+        root.mkdir()
+        (root / f"{name}.py").write_text(f"def {name}():\n    return 1\n", "utf-8")
+        pid = client.post("/api/projects", json={"source": str(root)}).json()["id"]
+        rid = client.post(f"/api/projects/{pid}/runs", json={}).json()["id"]
+        wait(client, rid)
+        assert list(client.get(f"/api/projects/{pid}/explain").json()["files"]) == [f"{name}.py"]
+        client.delete(f"/api/projects/{pid}")
+        seen.append((pid, rid))
+    assert seen[0][0] != seen[1][0] and seen[0][1] != seen[1][1]

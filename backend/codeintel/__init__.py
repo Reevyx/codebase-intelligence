@@ -1,3 +1,3 @@
 """Codebase Intelligence: análisis de repositorios basado en evidencia."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

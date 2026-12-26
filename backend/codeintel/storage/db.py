@@ -60,6 +60,16 @@ class Store:
                 c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             elif version != SCHEMA_VERSION:
                 raise RuntimeError(f"la base de datos es de la versión {version}; se esperaba {SCHEMA_VERSION}")
+            c.execute("CREATE TABLE IF NOT EXISTS last_ids(kind TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID")
+
+    @staticmethod
+    def _next_id(c: sqlite3.Connection, table: str) -> int:
+        """SQLite reutiliza el número de lo borrado, y con él quedaría a la vista lo que se recordaba del anterior."""
+        used = c.execute(
+            f"SELECT max(coalesce((SELECT max(id) FROM {table}),0), coalesce((SELECT n FROM last_ids WHERE kind=?),0))", (table,)
+        ).fetchone()[0]  # noqa: S608
+        c.execute("INSERT OR REPLACE INTO last_ids VALUES(?,?)", (table, used + 1))
+        return int(used + 1)
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -99,7 +109,9 @@ class Store:
         if existing := self.row("SELECT id FROM projects WHERE root=?", root):
             return existing["id"]
         with self.tx() as c:
-            return int(c.execute("INSERT INTO projects(name,root,origin) VALUES(?,?,?)", (name, root, origin)).lastrowid or 0)
+            pid = self._next_id(c, "projects")
+            c.execute("INSERT INTO projects(id,name,root,origin) VALUES(?,?,?,?)", (pid, name, root, origin))
+            return pid
 
     def projects(self) -> list[dict]:
         return [self._project(r) for r in self.rows("SELECT * FROM projects ORDER BY id DESC")]
@@ -125,9 +137,9 @@ class Store:
 
     def create_run(self, pid: int, ref: str) -> int:
         with self.tx() as c:
-            return int(
-                c.execute("INSERT INTO runs(project_id,ref,status,phase) VALUES(?,?,'running','En cola')", (pid, ref)).lastrowid or 0
-            )
+            rid = self._next_id(c, "runs")
+            c.execute("INSERT INTO runs(id,project_id,ref,status,phase) VALUES(?,?,?,'running','En cola')", (rid, pid, ref))
+            return rid
 
     def update_run(self, rid: int, **fields: Any) -> None:
         if "meta" in fields:

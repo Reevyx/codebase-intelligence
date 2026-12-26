@@ -2,8 +2,8 @@ import { useSyncExternalStore } from "react";
 import type { Activity } from "../Work";
 
 /** Puente con el motor de análisis que corre dentro de la pestaña. Solo se usa en la versión web. */
-export interface EngineState { status: "idle" | "loading" | "ready" | "failed"; phase: string; done: number; total: number; error: string; activity?: Activity | null }
-let state: EngineState = { status: "idle", phase: "", done: 0, total: 0, error: "" };
+export interface EngineState { status: "idle" | "loading" | "ready" | "failed"; phase: string; done: number; total: number; error: string; activity?: Activity | null; keep: "" | "saving" | "yes" | "full" | "other" | "stale" | "off" }
+let state: EngineState = { status: "idle", phase: "", done: 0, total: 0, error: "", keep: "" };
 const listeners = new Set<() => void>();
 const update = (s: Partial<EngineState>) => { state = { ...state, ...s }; listeners.forEach((f) => f()); };
 export const useEngine = () => useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => state);
@@ -28,7 +28,11 @@ export function start(): Promise<void> {
   worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   worker.onmessage = (e: MessageEvent<{ id?: number; value?: unknown; error?: string; progress?: Partial<EngineState> }>) => {
     const { id, value, error, progress } = e.data;
-    if (progress) return update(progress);
+    if (progress) {
+      // pide al navegador que no borre lo guardado cuando le falte sitio; Firefox pregunta, así que ahí no se pide
+      if (progress.keep === "yes" && !/firefox/i.test(navigator.userAgent)) void navigator.storage?.persist?.().catch(() => undefined);
+      return update(progress);
+    }
     const w = waiting.get(id!);
     waiting.delete(id!);
     if (error === undefined) w?.ok(value); else w?.no(new Error(error));

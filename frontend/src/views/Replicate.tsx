@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, download, message, query, type Replica } from "../api";
 import type { ProfileProps } from "../App";
 import { Icon } from "../icons";
+import { keep, recall } from "../memory";
 import { usePicks } from "../picks";
 import { Failure, Loading, num, plural, Tabs } from "../ui";
 
@@ -16,12 +17,11 @@ const STACKS = ["Godot 4 con GDScript", "Unity con C#", "Unreal Engine con C++",
 
 export function Replicate({ base, run, profile: q, project }: ProfileProps) {
   const picks = usePicks();
-  const key = `encargo-${project}`;
   const [form, setForm] = useState<{ detail: Detail; stack: string; notes: string; size: Size }>(() => {
     const first = { detail: "estructura" as Detail, stack: "", notes: "", size: "normal" as Size };
-    try { return { ...first, ...JSON.parse(sessionStorage.getItem(key) ?? "{}") }; } catch { return first; }
+    return { ...first, ...recall<Partial<typeof first>>("encargo", project) };
   });
-  const set = (x: Partial<typeof form>) => setForm((f) => { const next = { ...f, ...x }; sessionStorage.setItem(key, JSON.stringify(next)); return next; });
+  const set = (x: Partial<typeof form>) => setForm((f) => { const next = { ...f, ...x }; keep("encargo", project, next); return next; });
   const [choosing, setChoosing] = useState(picks.ids.length > 0);
   const [out, setOut] = useState<Replica>();
   const [error, setError] = useState("");

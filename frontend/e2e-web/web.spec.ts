@@ -78,3 +78,60 @@ test("pantalla de teléfono sin desbordes", async ({ page }) => {
     expect(await fits(), name).toBe(true);
   }
 });
+
+test("lo examinado sigue ahí al volver, y se puede quitar", async ({ page, context }) => {
+  test.setTimeout(170_000);
+  const saved = page.getByText("Se guarda en este navegador", { exact: false });
+  await page.getByLabel("Carpeta del proyecto").setInputFiles(SHOP);
+  await expect(page.locator(".intro h1")).toHaveText("shop", { timeout: 80_000 });
+  await menu(page, "Código explicado");
+  await page.locator(".filelist button").first().click();
+  const file = await page.locator(".explain h2").textContent();
+  await page.waitForTimeout(400);
+  await page.getByRole("button", { name: "Proyectos" }).click();
+  await expect(saved).toBeVisible({ timeout: 30_000 });
+  await page.close();
+
+  const again = await context.newPage();  // pestaña nueva: la memoria de la anterior ya no existe
+  again.on("pageerror", (e) => problems.push(e.message));
+  await again.goto("./");
+  const row = again.locator(".recent-open").first();
+  await expect(row).toContainText(`ibas por ${file}`);
+  await again.screenshot({ path: `${SHOTS}/vuelta.png` });
+  await row.click();
+  await expect(again.locator(".explain h2")).toHaveText(file!, { timeout: 60_000 });
+  await expect(again.locator(".cm-content")).not.toBeEmpty();
+  await again.getByRole("button", { name: "Proyectos" }).click();
+  await again.getByRole("button", { name: /^Quitar shop/ }).click();
+  await again.getByRole("button", { name: "Sí, quitar" }).click();
+  await expect(again.locator(".recent")).toHaveCount(0);
+  await again.waitForTimeout(2500);
+  await again.reload();
+  await again.waitForTimeout(12_000);
+  await expect(again.locator(".recent")).toHaveCount(0);
+});
+
+test("con dos pestañas solo escribe una, y ninguna pisa lo que guardó la otra", async ({ page, context }) => {
+  test.setTimeout(170_000);
+  const says = (p: Page, text: string) => expect(p.getByText(text, { exact: false })).toBeVisible({ timeout: 40_000 });
+  await page.getByLabel("Carpeta del proyecto").setInputFiles(SHOP);
+  await expect(page.locator(".intro h1")).toHaveText("shop", { timeout: 80_000 });
+  await page.getByRole("button", { name: "Proyectos" }).click();
+  await says(page, "Se guarda en este navegador");
+
+  const second = await context.newPage();
+  await second.goto("./");
+  await says(second, "en otra pestaña");
+  await page.close();
+  await says(second, "Se guarda en este navegador");  // al cerrarse la primera, sigue guardando la segunda
+
+  const third = await context.newPage();
+  await third.goto("./");
+  await says(third, "en otra pestaña");
+  await second.getByRole("button", { name: /^Quitar shop/ }).click();  // sin haberlo abierto en esta pestaña
+  await second.getByRole("button", { name: "Sí, quitar" }).click();
+  await expect(second.locator(".recent")).toHaveCount(0);
+  await second.waitForTimeout(2500);
+  await second.close();
+  await says(third, "Otra pestaña guardó cambios");
+});

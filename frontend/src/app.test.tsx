@@ -161,7 +161,7 @@ test("el lector explica cada función, dice de dónde sale y lleva a sus líneas
 });
 
 test("el encargo pide solo las piezas marcadas y se copia mensaje a mensaje", async () => {
-  sessionStorage.clear();
+  localStorage.clear();
   const piece = (id: string, title: string) => ({ id, title, files: [{ path: `${id}.gd`, loc: 1, language: "gdscript" }] });
   const profile = { kind: "game", name: "Rana", scenes: [], pieces: [piece("a", "Jugador"), piece("b", "Enemigos")] } as unknown as Profile;
   const part = (n: number) => ({ title: `Parte ${n}`, text: `mensaje ${n}`, tokens: 300 });
@@ -187,4 +187,28 @@ test("la pantalla de espera cuenta el paso actual y los últimos archivos", () =
   expect(screen.getByRole("status").textContent).toBe("Copiando los archivos");
   expect(container.querySelector("[aria-current=step]")?.textContent).toContain("Assets/12.cs");
   expect(next(s, "Arrancando el motor").activity.lines).toEqual([]);
+});
+
+test("al volver, la portada ofrece seguir donde se dejó y permite quitar un proyecto", async () => {
+  localStorage.clear();
+  localStorage.setItem("sitio-1", JSON.stringify({ hash: "#/1/piezas?archivo=Nave.cs", when: Date.now() - 2 * 3_600_000, label: "Nave.cs" }));
+  localStorage.setItem("vistos-1", JSON.stringify({ paths: ["Nave.cs"], total: 4 }));
+  const calls = server([["/projects", [project]], ["/capabilities", caps], ["/installed-games", []]]);
+  mount();
+  const row = await screen.findByRole("button", { name: /^tienda/ });
+  expect(row.textContent).toContain("ibas por Nave.cs");
+  expect(row.textContent).toContain("hace 2 horas, 1 de 4 archivos leídos");
+  await userEvent.click(screen.getByRole("button", { name: "Quitar tienda" }));
+  expect(calls.length).toBe(3);  // nada se borra sin confirmarlo
+  await userEvent.click(screen.getByRole("button", { name: "Sí, quitar" }));
+  await waitFor(() => expect(localStorage.getItem("sitio-1")).toBeNull());
+});
+
+test("abrir un proyecto ya examinado vuelve al mismo archivo", async () => {
+  localStorage.clear();
+  localStorage.setItem("sitio-1", JSON.stringify({ hash: "#/1/piezas?archivo=Nave.cs", when: 1, label: "Nave.cs" }));
+  server([["/projects/1/", { detail: "sin simular" }, 404], ["/projects", [project]], ["/capabilities", caps], ["/installed-games", []]]);
+  mount();
+  await userEvent.click(await screen.findByRole("button", { name: /^tienda/ }));
+  await waitFor(() => expect(window.location.hash).toBe("#/1/piezas?archivo=Nave.cs"));
 });

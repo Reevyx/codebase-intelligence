@@ -39,3 +39,6 @@
 | 35 | La frase de una parte con varios archivos nombra el archivo del que sale | Mostrar la descripción de un archivo como si fuera la de toda la parte engañaba | Frases algo más largas |
 | 36 | Partes agrupadas por papel (jugador, mundo, reglas, datos…) con un color fijo, en vez de rectángulos por tamaño | El tamaño no explica para qué sirve algo | Ya no se ve de un vistazo qué parte tiene más código |
 | 37 | El mapa oculta las flechas que se deducen de otras y las enseña al señalar una parte | Con todas a la vez no se seguía ninguna | Hay que pasar por la parte para ver todas sus relaciones |
+| 38 | La página guarda el índice y los archivos leídos en IndexedDB, y solo escribe una pestaña | Al volver no hay que analizar otra vez, y nada sale del equipo | Ocupa sitio en el navegador; las demás pestañas no guardan |
+| 39 | Dónde se quedó cada uno, lo leído y lo elegido se guardan en la interfaz, no en el índice | Son de quien mira, no del proyecto | En la aplicación se pierden si cambia el puerto |
+| 40 | Los números de proyecto y de análisis no se reutilizan nunca | Al quitar un proyecto, el siguiente heredaba su número y mostraba las explicaciones del anterior | Una tabla más, que se crea sola en los índices ya existentes |
