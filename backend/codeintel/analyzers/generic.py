@@ -1,11 +1,10 @@
-"""Indexado sintáctico básico para Rust y C#: símbolos e imports literales. Sin grafo de llamadas."""
+"""Indexado sintáctico básico para Rust: símbolos e imports literales. Sin grafo de llamadas."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 
-import tree_sitter_c_sharp as tscs
 import tree_sitter_rust as tsrust
 from tree_sitter import Language, Node, Parser
 
@@ -29,29 +28,16 @@ SPECS = {
         {"function_item": K.FUNCTION, "struct_item": K.CLASS, "enum_item": K.ENUM, "trait_item": K.INTERFACE, "type_item": K.TYPE},
         {"use_declaration": r"use\s+([^;{]+)"},
     ),
-    "csharp": Spec(
-        Language(tscs.language()),
-        {
-            "class_declaration": K.CLASS,
-            "interface_declaration": K.INTERFACE,
-            "enum_declaration": K.ENUM,
-            "struct_declaration": K.CLASS,
-            "record_declaration": K.CLASS,
-            "method_declaration": K.METHOD,
-            "constructor_declaration": K.METHOD,
-        },
-        {"using_directive": r"using\s+(?:static\s+)?([\w.]+)"},
-    ),
 }
 
 
 class GenericAnalyzer:
     info = AnalyzerInfo(
         name="tree-sitter-basico",
-        version="2",
+        version="3",
         languages=tuple(SPECS),
         support="syntax",
-        requires=("tree-sitter-rust", "tree-sitter-c-sharp"),
+        requires=("tree-sitter-rust",),
         extracts=("símbolos", "imports literales"),
         limits="Solo sintaxis. No resuelve imports entre archivos ni construye llamadas, herencia o rutas.",
         confidence="Alta para la existencia y posición de los símbolos.",

@@ -14,6 +14,8 @@ from ..security.paths import safe_join
 from . import git
 from .classify import excluded_dir
 
+UNITY_CACHE = {"Library", "Temp", "Logs", "UserSettings", "obj", "Obj"}
+
 
 @dataclass
 class Entry:
@@ -27,6 +29,8 @@ class Source(Protocol):
     def entries(self) -> Iterator[Entry]: ...
 
     def read_many(self, entries: list[Entry]) -> Iterator[tuple[Entry, bytes | OSError]]: ...
+
+    def header(self, entry: Entry) -> bytes: ...
 
 
 class LocalSource:
@@ -49,6 +53,7 @@ class LocalSource:
                 specs = [*specs, (prefix, GitIgnoreSpec.from_lines(lines))]
             except (OSError, ValueError):
                 yield Entry(f"{prefix}.gitignore", skip="reglas de exclusión ilegibles")
+        unity = {"ProjectSettings", "Assets"} <= {i.name for i in items}
         for item in items:
             rel = prefix + item.name
             try:
@@ -57,7 +62,7 @@ class LocalSource:
                 elif item.is_dir(follow_symlinks=False):
                     if item.name == ".git":
                         continue
-                    if reason := excluded_dir(item.name):
+                    if reason := excluded_dir(item.name) or ("caché de Unity" if unity and item.name in UNITY_CACHE else None):
                         yield Entry(rel + "/", skip=reason)
                     elif self._ignored(rel + "/", specs):
                         yield Entry(rel + "/", skip="excluido por reglas de exclusión")
@@ -84,6 +89,14 @@ class LocalSource:
                 yield e, safe_join(self.root, e.path).read_bytes()
             except (OSError, ValueError) as err:
                 yield e, err if isinstance(err, OSError) else OSError(str(err))
+
+    def header(self, entry: Entry) -> bytes:
+        """Primeros bytes de un archivo que no se lee entero."""
+        try:
+            with open(safe_join(self.root, entry.path), "rb") as f:
+                return f.read(4096)
+        except (OSError, ValueError):
+            return b""
 
 
 class GitSource:
@@ -119,3 +132,6 @@ class GitSource:
             blobs = git.read_blobs(self.root, [e.key for e in chunk])
             for e in chunk:
                 yield e, blobs.get(e.key, OSError("objeto de Git ausente"))
+
+    def header(self, entry: Entry) -> bytes:
+        return b""

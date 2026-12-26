@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { Claim, Epistemic, Evidence, Section } from "./api";
 import { useNav } from "./nav";
 
@@ -115,4 +115,10 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
       {items.map(([v, name]) => <button key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{name}</button>)}
     </div>
   );
+}
+
+export function useTheme() {
+  const [theme, set] = useState(() => localStorage.getItem("tema") ?? (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("tema", theme); }, [theme]);
+  return <button className="quiet" onClick={() => set(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Tema claro" : "Tema oscuro"}</button>;
 }

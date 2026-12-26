@@ -51,6 +51,27 @@ LANGUAGES = {
     ".prisma": "prisma",
     ".dart": "dart",
     ".lua": "lua",
+    ".luau": "lua",
+    ".gd": "gdscript",
+    ".gml": "gml",
+    ".rpy": "renpy",
+    ".hh": "cpp",
+    ".cxx": "cpp",
+    ".inl": "cpp",
+    ".ino": "cpp",
+    ".mm": "objc",
+    ".m": "objc",
+    ".shader": "shader",
+    ".gdshader": "shader",
+    ".hlsl": "shader",
+    ".glsl": "shader",
+    ".wgsl": "shader",
+    ".ex": "elixir",
+    ".exs": "elixir",
+    ".scala": "scala",
+    ".zig": "zig",
+    ".r": "r",
+    ".jl": "julia",
 }
 REQUIREMENTS = re.compile(r"(^|/)requirements([^/]*|/[^/]+)\.txt$", re.I)  # requirements-dev.txt o requirements/dev.txt
 CONFIG_LANGS = {"json", "toml", "yaml", "xml"}
@@ -105,6 +126,14 @@ BINARY_EXT = {
     ".a",
     ".lib",
     ".pdb",
+} | {  # recursos de juegos: se inventarían por nombre y tamaño, nunca se abren
+    ext
+    for ext in (
+        ".otf .bmp .tga .psd .dds .ktx .exr .hdr .aseprite .ase .fbx .blend .dae .stl .max .ma .mb .3ds .wav .ogg .flac .aif .aiff .wem .bnk .bank .xwb .xsb"
+        " .xgs .m4a .mid .opus .webm .mov .avi .bk2 .usm .ogv .uasset .umap .uexp .ubulk .xnb .pak .ucas .utoc .rpf .rsdk .pck .vpk .assets .ress .resource"
+        " .unity3d .bundle .forge .bsa .ba2 .wad .xp3 .rgssad .rpa .rbxl .rbxm .res .scn .mgfxo .fnt .dat .cache .sav .apk .ipa .aab .msi .iso .onnx .pt .pth"
+        " .safetensors .gguf .npy .npz .parquet"
+    ).split()
 }
 
 VENDORED_DIRS = {"node_modules", "bower_components", "vendor", "third_party", "site-packages", ".venv", "venv", "virtualenv"}
@@ -126,6 +155,9 @@ BUILD_DIRS = {
     ".idea",
     ".vs",
     "htmlcov",
+    ".godot",
+    "deriveddatacache",
+    "intermediate",
     ".eggs",
     ".svn",
     ".hg",

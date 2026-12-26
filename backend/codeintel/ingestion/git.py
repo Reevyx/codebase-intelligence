@@ -44,7 +44,13 @@ def run_git(cwd: Path, *args: str, timeout: float = 60, data: bytes | None = Non
     try:
         # stdin siempre explícito: heredar el de un servidor puede bloquear el proceso
         p = subprocess.run(
-            ["git", *HARDENING, *args], cwd=cwd, capture_output=True, timeout=timeout, env=_env(), input=data if data is not None else b""
+            ["git", *HARDENING, *args],
+            cwd=cwd,
+            capture_output=True,
+            timeout=timeout,
+            env=_env(),
+            input=data if data is not None else b"",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # la aplicación de escritorio no tiene consola: sin esto parpadea una
         )
     except FileNotFoundError as e:
         raise GitError("git no está instalado") from e

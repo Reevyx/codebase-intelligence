@@ -26,7 +26,7 @@ from typing import Any
 
 from packaging.requirements import InvalidRequirement, Requirement
 
-from ..config import PROJECT_ROOT
+from ..config import FROZEN, PROJECT_ROOT, data_root
 from ..ingestion.sources import Entry, GitSource, LocalSource, Source
 from ..security.secrets import is_sensitive_name
 from ..storage.db import Store
@@ -39,10 +39,10 @@ log = logging.getLogger("codeintel.execution")
 
 DISTRO = "codeintel-sandbox"
 PROGRAMS = Path(__file__).resolve().parents[1] / "sandbox"
-MARKER = PROJECT_ROOT / "sandbox" / "estado.json"
+MARKER = (data_root() if FROZEN else PROJECT_ROOT) / "sandbox" / "estado.json"
 MEMORY, PIDS = 1536 * 1024 * 1024, 256
 MAX_REPO, MAX_FILE, MAX_SECONDS = 200_000_000, 20_000_000, 900
-SETUP = "Prepáralo con scripts\\sandbox.ps1."
+SETUP = "Solo está en la instalación desde el código fuente, con scripts\\sandbox.ps1." if FROZEN else "Prepáralo con scripts\\sandbox.ps1."
 PYTEST_CONFIG = ("pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
 
 # Lo único que corre como root: crea el cgroup con los límites y suelta los privilegios antes de leer nada del repositorio.

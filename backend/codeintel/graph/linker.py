@@ -1,18 +1,21 @@
 """Enlazador: convierte hechos por archivo en relaciones entre archivos y símbolos.
 
 Regla central: si la sintaxis no permite establecer un destino, se registra como no resuelto con su motivo; nunca se crea
-una arista por parecido de nombres.
+una arista por parecido de nombres. En C#, C++, GDScript y Lua se une un nombre de clase solo si es exacto y único en el
+proyecto, y la relación queda marcada como inferida.
 """
 
 from __future__ import annotations
 
 import builtins
+import posixpath
 import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
+from ..analyzers.light import LIGHT
 from ..ingestion.manifests import ManifestData, norm_pypi
 from ..models import (
     CallFact,
@@ -245,6 +248,8 @@ class Linker:
         self.static = StaticResolver(self.files, facts, manifests)
         self.out = LinkResult()
         self.seen: set[tuple] = set()
+        self._names: dict[str, dict[str, list[tuple[str, str]]]] | None = None
+        self._stems: dict[str, list[str]] | None = None
 
     # --- índices ---
 
@@ -290,6 +295,8 @@ class Linker:
                 self.targets[key] = self._py_module(path, imp.module, imp.level)
             elif lang in JS:
                 self.targets[key] = self._js_module(path, imp.module)
+            elif lang in LIGHT:
+                self.targets[key] = self._light_module(path, imp, lang)
             else:
                 self.targets[key] = none(f"resolución de imports no implementada para {lang}")
         return self.targets[key]
@@ -800,11 +807,127 @@ class Linker:
             for u in f.unsupported:
                 self.out.unresolved.append(Unresolved(path=path, line=u.line, kind="dynamic", text=u.name, reason=u.detail, scope=u.scope))
             self._routes(path, f)
+            if f.refs:
+                self._light(path, f)
         for d in self.m.dependencies:
             name = norm_pypi(d.name) if d.ecosystem == "pypi" else d.name
             self._edge(file_id(d.path), ext_id(d.ecosystem, name), EdgeKind.DEPENDS_ON, d.path, d.line, "manifiesto", detail=d.spec)
         self.out.stats = dict(counts)
         return self.out
+
+    # --- C#, C++, GDScript y Lua: nombres únicos en el proyecto ---
+
+    def _light_index(self) -> dict[str, dict[str, list[tuple[str, str]]]]:
+        """familia -> nombre (`Clase`, `Clase.metodo` o función suelta) -> dónde se define."""
+        if self._names is None:
+            self._names = defaultdict(lambda: defaultdict(list))
+            for path, f in self.facts.items():
+                if f.language in LIGHT:
+                    table = self._names["cpp" if f.language == "c" else f.language]
+                    for s in f.symbols:
+                        if s.kind != SymbolKind.VARIABLE and "#" not in s.qualname:
+                            short = ".".join(s.qualname.split(".")[-2:]) if s.kind == SymbolKind.METHOD else s.name
+                            table[short].append((path, s.qualname))
+            for name, path in self.m.globals.items():
+                for s in self.facts[path].symbols if path in self.facts else []:
+                    if s.parent is None or s.kind == SymbolKind.METHOD:
+                        self._names["gdscript"][f"{name}.{s.name}"].append((path, s.qualname))
+        return self._names
+
+    def _light_find(self, path: str, name: str) -> tuple[str, str] | None:
+        lang = self.facts[path].language
+        found = self._light_index()["cpp" if lang == "c" else lang].get(name, [])
+        if len(found) > 1:  # en C++ manda la definición con cuerpo sobre la declaración de la cabecera
+            found = [x for x in found if self.symbols[x[0]][x[1]].body_hash] or found
+        return found[0] if len(found) == 1 else None
+
+    def _light(self, path: str, f: FileFacts) -> None:
+        for r in f.refs:
+            hit = self._light_find(path, r.name)
+            if hit is None and "." in r.name:  # método heredado o de otra clase base: al menos se sabe la clase
+                owner = r.name.split(".")[0]
+                hit = self._light_find(path, owner)
+                if hit is None and owner in self.m.globals and self.m.globals[owner] in self.files:
+                    self._edge(
+                        self._src(path, r.scope),
+                        file_id(self.m.globals[owner]),
+                        EdgeKind.REFERENCES,
+                        path,
+                        r.line,
+                        "usa un script global",
+                        inferred=True,
+                    )
+                    continue
+            if hit is None or (hit[0] == path and hit[1] == r.scope):
+                continue
+            kind = self.symbols[hit[0]][hit[1]].kind
+            call = r.detail == "call" and kind in {SymbolKind.METHOD, SymbolKind.FUNCTION}
+            if hit[0] == path and not call:
+                continue
+            self._edge(
+                self._src(path, r.scope),
+                sym_id(*hit),
+                EdgeKind.CALLS if call else EdgeKind.REFERENCES,
+                path,
+                r.line,
+                "nombre único en el proyecto",
+                inferred=True,
+                confidence=Confidence.MEDIUM,
+                detail=r.name,
+            )
+            if self._is_test(path) and not self._is_test(hit[0]):
+                self._edge(
+                    file_id(path),
+                    file_id(hit[0]),
+                    EdgeKind.TESTS,
+                    path,
+                    r.line,
+                    "archivo de prueba que usa la clase",
+                    inferred=True,
+                    confidence=Confidence.MEDIUM,
+                )
+
+    def _light_module(self, path: str, imp: ImportFact, lang: str) -> Target:
+        name = imp.module
+        if lang == "csharp":
+            inner = any(
+                f.package and (f.package == name or f.package.startswith(name + ".")) for f in self.facts.values() if f.language == "csharp"
+            )
+            return Target("builtin") if inner else Target("external", node=ext_id("csharp", name.split(".")[0]), detail=name)
+        if lang in {"c", "cpp"}:
+            if imp.kind == "system":
+                return Target("external", node=ext_id("cpp", name))
+            options = self._by_suffix(name)
+            near = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
+            hit = near if near in self.files else options[0] if len(options) == 1 else ""
+            generated = name.endswith(".generated.h")
+            return Target("module", hit) if hit else Target("builtin") if generated else Target("external", node=ext_id("cpp", name))
+        if lang == "gdscript":
+            options = self._by_suffix(name.removeprefix("res://"))
+            return Target("module", options[0]) if options else none("el archivo no está en el proyecto")
+        last = re.split(r"[./]", name)[-1]
+        stem = "/".join(re.split(r"[./]", name))
+        for tail in (
+            f"{stem}.lua",
+            f"{stem}.luau",
+            f"{stem}/init.lua",
+            f"{stem}/init.luau",
+            f"{last}.lua",
+            f"{last}.luau",
+            f"{last}/init.lua",
+            f"{last}/init.luau",
+        ):
+            options = self._by_suffix(tail)
+            if len(options) == 1:
+                return Target("module", options[0], inferred=stem != last)
+        return Target("external", node=ext_id("lua", name)) if re.fullmatch(r"[\w.\-]+", name) else none("ruta de require calculada")
+
+    def _by_suffix(self, tail: str) -> list[str]:
+        if self._stems is None:
+            self._stems = defaultdict(list)
+            for p in self.files:
+                self._stems[posixpath.basename(p)].append(p)
+        return [p for p in self._stems.get(posixpath.basename(tail), []) if p == tail or p.endswith("/" + tail)]
 
     def _src(self, path: str, scope: str) -> str:
         return sym_id(path, scope) if scope and scope in self.symbols[path] else file_id(path)
@@ -902,6 +1025,14 @@ class Linker:
 
     def _heritage(self, path: str, f: FileFacts) -> None:
         for s in f.symbols:
+            if f.language in LIGHT:
+                for b in [*s.bases, *s.implements]:
+                    if hit := self._light_find(path, b):
+                        kind = EdgeKind.IMPLEMENTS if b in s.implements else EdgeKind.INHERITS
+                        self._edge(
+                            sym_id(path, s.qualname), sym_id(*hit), kind, path, s.line, "declaración de clase", inferred=True, detail=b
+                        )
+                continue
             for names, kind in ((s.bases, EdgeKind.INHERITS), (s.implements, EdgeKind.IMPLEMENTS)):
                 for b in names:
                     t = (

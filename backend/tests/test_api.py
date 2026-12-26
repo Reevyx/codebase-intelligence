@@ -1,7 +1,10 @@
+import contextlib
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 from conftest import FIXTURE, git
 from test_security import wait
@@ -103,6 +106,9 @@ def test_errors_are_actionable(client, tmp_path):
     assert client.post("/api/projects", json={"source": Path(tmp_path.anchor).as_posix()}).status_code == 400
     assert client.get("/api/projects/99/overview").status_code == 404
     (tmp_path / "v").mkdir()
+    subprocess.run(
+        ["git", "init", "-q", str(tmp_path / "v")], check=True
+    )  # repositorio propio: la carpeta temporal puede estar dentro de otro
     pid = client.post("/api/projects", json={"source": str(tmp_path / "v")}).json()["id"]
     assert client.get(f"/api/projects/{pid}/overview").status_code == 404
     assert client.post(f"/api/projects/{pid}/runs", json={"ref": "main"}).status_code == 400
@@ -131,7 +137,7 @@ def test_capabilities_are_honest(client, monkeypatch):
     monkeypatch.setattr(execution, "_registered", lambda: False)
     c = client.get("/api/capabilities").json()
     assert not c["execution"]["available"] and not c["binary"]["available"] and not c["ai"]["configured"]
-    assert {a["support"] for a in c["analyzers"]} == {"full", "syntax"}
+    assert {a["support"] for a in c["analyzers"]} == {"full", "light", "syntax"}
 
 
 def test_ai_requires_configuration_and_consent(client, project, monkeypatch):
@@ -194,3 +200,25 @@ def test_execution_needs_environment_and_consent(client, project, monkeypatch):
     assert r.status_code == 400 and "sandbox.ps1" in r.json()["detail"]
     assert client.post(f"{url}/cancel").json() == {"cancelled": False}
     assert client.get(f"{url}/symbol", params={"id": "file:backend/app/db.py"}).json() == {"traced": False}
+
+
+@pytest.mark.parametrize(("status", "expected"), [(200, 201), (404, 400)])
+def test_github_without_git_installed(client, monkeypatch, tmp_path, status, expected):
+    """La aplicación para Windows funciona sin Git: descarga el ZIP público y no deja restos si falla."""
+    packed = Path(shutil.make_archive(str(tmp_path / "shop-HEAD"), "zip", FIXTURE.parent, "shop")).read_bytes()
+    asked = []
+
+    def stream(method, url, **kw):
+        asked.append(url)
+        return contextlib.nullcontext(httpx.Response(status, content=packed))
+
+    monkeypatch.setattr("codeintel.api.app.shutil.which", lambda name: None)
+    monkeypatch.setattr("codeintel.api.app.httpx.stream", stream)
+    r = client.post("/api/projects", json={"source": "https://github.com/alguien/shop.git"})
+    assert r.status_code == expected, r.text
+    assert asked == ["https://codeload.github.com/alguien/shop/zip/HEAD"]
+    folder = client.app.state.services.settings.workspaces_dir
+    if status == 200:
+        assert (Path(r.json()["root"]) / "backend/app/db.py").is_file()
+        client.delete(f"/api/projects/{r.json()['id']}")
+    assert list(folder.iterdir()) == []

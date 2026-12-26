@@ -121,4 +121,4 @@ def test_js_deep_nesting_does_not_crash():
 )
 def test_basic_languages(lang, code, expected):
     f = run(lang, code)
-    assert names(f) == expected and f.support == "syntax" and (len(f.imports) == 1)
+    assert names(f) == expected and f.support == ("light" if lang == "csharp" else "syntax") and (len(f.imports) == 1)

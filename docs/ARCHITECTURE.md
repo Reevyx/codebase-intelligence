@@ -7,7 +7,7 @@ Origen (carpeta, archivo, commit)
   → analyzers   hechos por archivo, sin conocer los demás (cacheables)
   → graph       el enlazador resuelve imports, tipos y llamadas entre archivos
   → storage     SQLite: archivos, símbolos, relaciones, no resueltos, hallazgos
-  → services    informe, preguntas, impacto, flujos, comparación
+  → services    piezas, encargos, informe, preguntas, impacto, flujos, comparación
   → api         FastAPI en 127.0.0.1, que también sirve la interfaz
 ```
 
@@ -17,17 +17,21 @@ Origen (carpeta, archivo, commit)
 |---|---|
 | `models.py` | Modelos compartidos: `Evidence`, `Claim`, `Epistemic`, `EdgeKind` y los hechos por archivo. |
 | `ingestion/` | `sources` recorre carpetas o commits; `git` va endurecido; `archive` extrae sin escapes; `manifests` lee dependencias y configuración. |
-| `analyzers/` | `python` usa `ast`; los demás, tree-sitter. `static` es la base de `go` y `java`; `generic` cubre Rust y C#. Todos cumplen `base.Analyzer`. |
+| `analyzers/` | `python` usa `ast`; los demás, tree-sitter. `static` es la base de `go` y `java`; `light` cubre C#, C, C++, GDScript y Lua; `generic`, Rust. Todos cumplen `base.Analyzer`. |
 | `graph/linker.py` | Une los hechos. Es el único lugar donde nace una relación entre archivos. |
 | `graph/static_types.py` | Parte del enlazador para Go y Java: paquetes, herencia, sobrecargas. |
 | `graph/algorithms.py` | Ciclos, alcance y caminos. |
+| `ingestion/engines.py`, `ingestion/installed.py` | Reconocen el motor de un juego y leen sus escenas, controles y ajustes; encuentran los juegos instalados. |
 | `storage/db.py` | `Store`, única puerta a SQLite. |
 | `services/` | `indexer` ejecuta y cancela; `graphs` mantiene el grafo en memoria; `insight`, `qa`, `compare`, `findings` y `knowledge` construyen las respuestas. |
+| `services/pieces.py`, `services/replicate.py` | Dividen el proyecto en piezas con nombre comprensible y redactan el encargo para una IA, partido en mensajes. |
 | `services/execution.py`, `services/trace.py` | Ejecutar pruebas en el entorno aislado, e interpretar la traza y contrastarla con el grafo. |
 | `sandbox/` | Programas que se envían a la distribución de WSL: preparación, ejecutor, sonda y trazador. El servidor no los importa. |
 | `research/` | Registros, OSV, GitHub y documentación, con un cliente protegido contra SSRF. |
 | `ai/` | Proveedores y síntesis con citas comprobadas. |
 | `api/app.py` | Rutas HTTP, control de origen y CSP. |
+| `desktop.py` | Aplicación empaquetada: arranca el servidor, abre una ventana de Edge o Chrome y termina al cerrarla. |
+| `web.py` | El mismo motor dentro del navegador. |
 
 Identificadores: `file:ruta`, `sym:ruta::nombre` (los duplicados añaden `#2`), `ext:ecosistema:paquete` y `env:NOMBRE`.
 
@@ -58,9 +62,21 @@ Una llamada cuyo método no existe en ningún tipo del repositorio se da por ext
 
 **Comparar versiones.** Son dos análisis normales. Los commits se leen con `ls-tree` y `cat-file`, sin tocar el directorio de trabajo.
 
+## Página web
+
+La página publicada no tiene servidor. Un *worker* carga Python compilado a WebAssembly (Pyodide) y ejecuta en la pestaña **el mismo código** que la aplicación, llamando directamente a las rutas de FastAPI. Por eso las dos dan el mismo resultado; `web/paridad.py` lo comprueba.
+
+- `web/montar.py` reúne el motor en `frontend/engine/`, con cada descarga fijada por su sha256. Todo se sirve desde la propia página.
+- `web/wheels/` contiene los analizadores de tree-sitter compilados a WebAssembly; `web/ruedas.sh` explica cómo se hicieron.
+- `frontend/src/engine/files.ts` lee la carpeta, el ZIP o GitHub. Primero entrega la lista de nombres; el motor responde qué archivos necesita y solo esos se leen.
+
+## Aplicación para Windows
+
+`scripts/empaquetar.py` usa PyInstaller y deja `release/CodebaseIntelligence-Windows.zip`. Los datos van a `datos/`, junto al ejecutable, o a la carpeta de la persona si ahí no se puede escribir. Sin Git instalado, los repositorios públicos de GitHub se descargan en ZIP.
+
 ## Interfaz (`frontend/src`)
 
-`nav.tsx` guarda todo el estado visible en la dirección: `#/{proyecto}/{vista}?at=ruta:línea&sym=id`. Por eso funcionan los enlaces y el botón Atrás. `api.ts` contiene los tipos y `useApi`. `App.tsx` es el armazón; `Inspector.tsx`, el panel derecho; `views/`, las doce secciones. El trazo de `Mark` indica la procedencia: continuo, discontinuo, punteado o hueco.
+`nav.tsx` guarda todo el estado visible en la dirección: `#/{proyecto}/{vista}?at=ruta:línea&sym=id`. Por eso funcionan los enlaces y el botón Atrás. `api.ts` contiene los tipos y `useApi`. `App.tsx` es el armazón; `Inspector.tsx`, el panel derecho; `views/`, las secciones. `Home.tsx` es la portada y `picks.tsx` recuerda las piezas elegidas para replicar. El trazo de `Mark` indica la procedencia: continuo, discontinuo, punteado o hueco.
 
 ## Añadir un lenguaje
 

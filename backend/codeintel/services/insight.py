@@ -224,6 +224,7 @@ class InsightService:
             top = max((f for f in g.files.values() if f.language in lang and f.category in {"source", "test"}), key=lambda f: f.loc)
             support = {
                 "full": "",
+                "light": " Las relaciones entre clases se deducen por su nombre.",
                 "syntax": " Solo se indexa su sintaxis básica.",
                 "none": " No hay analizador: solo se listan los archivos.",
             }

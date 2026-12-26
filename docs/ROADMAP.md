@@ -9,11 +9,13 @@
 | M4 | Investigación con IA | Funciona con un modelo local real; proveedores externos, solo con simulaciones |
 | M5 | Impacto y comparación de versiones | Hecho |
 | M6 | Ejecución dinámica aislada | Hecho para Python con pytest; otros lenguajes, sin empezar |
-| M7 | Más lenguajes y binarios | Parcial: Go y Java completos; Rust y C# solo sintaxis; binarios sin empezar |
-| M8 | Endurecimiento y publicación | Parcial |
+| M7 | Más lenguajes y binarios | Parcial: Go y Java completos; C#, C, C++, GDScript y Lua básicos; Rust solo sintaxis; binarios sin empezar |
+| M8 | Endurecimiento y publicación | Página web y aplicación publicadas; falta firmar el ejecutable |
+| M9 | Juegos, piezas y encargos para una IA | Hecho; falta medir lo fieles que salen las réplicas |
 
 ## Orden propuesto
 
-1. Tipo de los elementos de una colección en Python.
-2. Resolver llamadas en Rust y C#.
-3. Ejecución aislada de pruebas de JavaScript y TypeScript.
+1. Medir réplicas: dar un encargo a una IA, construir el resultado y compararlo con el original.
+2. Tipo de los elementos de una colección en Python.
+3. Tipos deducidos en C# y GDScript; llamadas en Rust.
+4. Ejecución aislada de pruebas de JavaScript y TypeScript.

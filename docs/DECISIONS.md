@@ -27,3 +27,8 @@
 | 23 | De `addopts` solo se conservan las opciones que eligen pruebas | Las de cobertura o paralelismo exigen complementos y falsean la traza. Quitarlas todas hizo que `click` ejecutara sus pruebas de estrés | Alguna prueba puede comportarse distinto |
 | 24 | El repositorio no se instala: se añade a la ruta de Python y se declara su nombre y versión | Instalarlo ejecutaría su código de construcción | Fallan las pruebas que necesitan sus comandos o complementos instalados |
 | 25 | Lo observado no modifica el grafo | Una ejecución muestra lo que pasó, no todo lo que puede pasar | Hay que mirar las dos cosas |
+| 26 | Ejecutar el motor de Python en el navegador en vez de grabar una demostración o alquilar un servidor | La página analiza de verdad y ningún archivo sale del equipo | Descarga de unos 18 MB la primera vez; límite de memoria de la pestaña |
+| 27 | Ventana de Edge o Chrome en modo aplicación, en vez de Electron | Windows ya trae Edge: la descarga pesa unos 30 MB | Usa un perfil propio dentro de `datos` |
+| 28 | De un juego comercial instalado solo se leen nombres, tamaños y archivos de texto | Desempaquetar o descompilar eludiría sus protecciones y su licencia | No hay réplica exacta: el encargo pide un juego propio |
+| 29 | Los encargos se redactan sin IA, con datos leídos del proyecto | Son repetibles, no inventan y no envían nada | El texto es más rígido |
+| 30 | El encargo se parte en mensajes y solo el último pide empezar | Muchas IA recortan mensajes largos sin avisar | Hay que pegar varios en proyectos grandes |

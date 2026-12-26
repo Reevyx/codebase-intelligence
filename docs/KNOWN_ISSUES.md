@@ -12,9 +12,36 @@
 - En Python no se deduce el tipo de los elementos de una lista ni el de una variable de bucle, y no se sigue `isinstance`.
 - Una función decorada con un decorador propio no aporta su tipo, porque el decorador puede cambiarlo.
 - Si una clase hereda de una sola clase externa, un método que no está en el repositorio se atribuye a ella como inferencia.
-- Rust y C#: símbolos e imports, sin llamadas.
+- Rust: símbolos e imports, sin llamadas.
+- C#, C, C++, GDScript y Lua: dos clases con el mismo nombre no se unen, y no se siguen sobrecargas ni plantillas.
 - «Sin usos conocidos» es una lista de candidatos, no de código muerto.
 - Los renombrados aparecen como eliminado y añadido.
+
+## Encargos para una IA
+
+- No se ha medido lo fiel que es la réplica. Depende de la IA y del tamaño del proyecto.
+- Imágenes, sonidos y modelos se describen por nombre y tamaño; hay que copiarlos o crearlos aparte.
+- El nombre y la explicación de una pieza salen de su carpeta, su nombre y sus comentarios. Si el proyecto usa nombres poco claros, las piezas también los tendrán.
+
+## Juegos
+
+- Un juego comercial compilado no se puede replicar desde aquí: solo se reconoce el motor y la tecnología.
+- En Unreal, los Blueprints, los mapas y los materiales son binarios: solo consta su nombre.
+- Unity guarda algunas escenas en binario si el proyecto lo pide así; esas no se leen.
+
+## Página web
+
+- Olvida los proyectos al recargar.
+- GitHub limita las consultas sin cuenta a unas 60 por hora y conexión. Cada proyecto gasta dos.
+- En proyectos muy grandes algunos archivos no caben en la memoria de la pestaña. La página avisa cuántos.
+- Sin comparación de versiones, investigación de dependencias, IA conectada ni ejecución de pruebas.
+- Comprobada solo en Edge.
+
+## Aplicación para Windows
+
+- No está firmada: Windows y el antivirus pueden avisar o tardar medio minuto en revisarla la primera vez.
+- Solo Windows de 64 bits. Comprobada en un único equipo con Windows 11.
+- La ejecución aislada de pruebas y el proveedor `anthropic` solo están en la instalación desde el código fuente.
 
 ## Ejecución aislada
 

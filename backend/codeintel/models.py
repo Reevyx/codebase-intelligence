@@ -139,7 +139,7 @@ class DiagnosticFact(BaseModel):
 class FileFacts(BaseModel):
     language: str
     analyzer: str
-    support: str = "full"  # full | syntax
+    support: str = "full"  # full | light | syntax
     package: str = ""  # paquete declarado en Go y Java
     parse_ok: bool = True
     errors: list[NamedFact] = Field(default_factory=list)
@@ -155,6 +155,7 @@ class FileFacts(BaseModel):
     entrypoints: list[NamedFact] = Field(default_factory=list)
     unsupported: list[NamedFact] = Field(default_factory=list)
     diagnostics: list[DiagnosticFact] = Field(default_factory=list)
+    refs: list[NamedFact] = Field(default_factory=list)  # usos por nombre (`Clase` o `Clase.metodo`) en los lenguajes ligeros
 
 
 # --- Registros persistidos ---

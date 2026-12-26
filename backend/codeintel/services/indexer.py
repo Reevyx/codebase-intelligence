@@ -10,10 +10,12 @@ from collections import Counter
 from pathlib import Path
 
 from ..analyzers import Registry
+from ..analyzers.light import LIGHT
 from ..config import Settings
 from ..graph.linker import JS, Linker
 from ..ingestion import git
 from ..ingestion.classify import category_of, language_of, looks_minified
+from ..ingestion.engines import MAX_SCENE_BYTES, EngineReader, wants_scene
 from ..ingestion.manifests import ManifestReader, is_manifest
 from ..ingestion.sources import Entry, GitSource, LocalSource, Source
 from ..models import FileFacts, FileRecord
@@ -40,6 +42,12 @@ def decode(raw: bytes) -> str | None:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def too_big(e: Entry, limit: int) -> str:
+    if e.size > (MAX_SCENE_BYTES if wants_scene(e.path) else limit) and not is_manifest(e.path):
+        return f"supera el límite de {limit // 1000} kB"
+    return "manifiesto demasiado grande" if e.size > 40_000_000 else ""
+
+
 def stable_hash(text: str) -> str:
     """Hash del texto normalizado: el mismo archivo en el disco (CRLF) y en Git (LF) coincide."""
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
@@ -48,6 +56,7 @@ def stable_hash(text: str) -> str:
 class Indexer:
     def __init__(self, store: Store, registry: Registry, settings: Settings):
         self.store, self.registry, self.settings = store, registry, settings
+        self.local_source: type[LocalSource] = LocalSource  # el navegador pone aquí el suyo
         self._cancel: dict[int, threading.Event] = {}
         self._active: dict[tuple[int, str], int] = {}
         self._lock = threading.Lock()
@@ -63,11 +72,14 @@ class Indexer:
             rid = self.store.create_run(project["id"], commit)
             self._active[key] = rid
             self._cancel[rid] = threading.Event()
-        thread = threading.Thread(target=self._guarded, args=(project, rid, commit, key), daemon=True, name=f"run-{rid}")
+        self._launch((project, rid, commit, key), wait)
+        return rid
+
+    def _launch(self, args: tuple[dict, int, str, tuple[int, str]], wait: bool) -> None:
+        thread = threading.Thread(target=self._guarded, args=args, daemon=True, name=f"run-{args[1]}")
         thread.start()
         if wait:
             thread.join()
-        return rid
 
     def cancel(self, rid: int) -> bool:
         event = self._cancel.get(rid)
@@ -98,7 +110,7 @@ class Indexer:
         t0 = time.perf_counter()
         root = Path(project["root"])
         exclude = project["settings"].get("exclude", [])
-        source: Source = GitSource(root, commit, exclude) if commit else LocalSource(root, exclude)
+        source: Source = GitSource(root, commit, exclude) if commit else self.local_source(root, exclude)
         self.store.update_run(rid, phase="Descubriendo archivos")
         entries: list[Entry] = []
         for e in source.entries():
@@ -110,7 +122,15 @@ class Indexer:
                 raise ValueError(f"el repositorio supera {self.settings.max_files} archivos; añade exclusiones en los ajustes")
         t_scan = time.perf_counter()
 
-        files, facts, manifests, secrets, cached = self._parse(rid, source, entries)
+        engine = EngineReader()
+        files, facts, manifests, secrets, cached = self._parse(rid, source, entries, engine)
+        by_entry = {e.path: e for e in entries}
+
+        def header(path: str) -> bytes:
+            return source.header(by_entry[path])
+
+        profile = engine.finish(files, facts, manifests, header)
+        manifests.globals = {a["name"]: a["path"] for a in engine.autoloads}
         t_parse = time.perf_counter()
 
         self._check(rid)
@@ -134,6 +154,8 @@ class Indexer:
             "categories": dict(Counter(f.category for f in files if f.status != "skipped")),
             "skipped": dict(Counter(f.reason for f in files if f.status == "skipped")),
             "symbols": dict(Counter(s.kind.value for f in facts.values() for s in f.symbols)),
+            "kind": profile["kind"],
+            "label": profile["label"],
             "edges": dict(Counter(e.kind.value for e in link.edges)),
             "calls": link.stats,
             "unresolved": dict(Counter(u.kind for u in link.unresolved)),
@@ -155,13 +177,14 @@ class Indexer:
             + [{"path": p, **e.model_dump(), "declared": True} for p, e in manifests.entrypoints],
             "model": [{"path": p, **m.model_dump()} for p, f in facts.items() for m in f.models],
             "env": [{"path": p, **e.model_dump()} for p, f in facts.items() for e in f.env],
+            "profile": [profile],
             "module_doc": [{"path": p, "doc": f.doc} for p, f in facts.items() if f.doc],
         }
         self.store.save_results(rid, files, facts, link.edges, link.unresolved, records)
         meta["seconds"]["total"] = round(time.perf_counter() - t0, 2)
         self.store.update_run(rid, commit_sha=info.commit if info else "", meta=meta, phase="Terminado")
 
-    def _parse(self, rid: int, source: Source, entries: list[Entry]):
+    def _parse(self, rid: int, source: Source, entries: list[Entry], engine: EngineReader):
         files: list[FileRecord] = []
         facts: dict[str, FileFacts] = {}
         reader = ManifestReader()
@@ -177,10 +200,8 @@ class Indexer:
                 rec.status, rec.reason = "skipped", e.skip
             elif category in {"sensitive", "binary"}:
                 rec.reason = "archivo sensible: no se lee su contenido" if category == "sensitive" else "archivo binario"
-            elif e.size > self.settings.max_file_bytes and not is_manifest(e.path):
-                rec.status, rec.reason = "skipped", f"supera el límite de {self.settings.max_file_bytes // 1000} kB"
-            elif e.size > 40_000_000:
-                rec.status, rec.reason = "skipped", "manifiesto demasiado grande"
+            elif reason := too_big(e, self.settings.max_file_bytes):
+                rec.status, rec.reason = "skipped", reason
             else:
                 readable.append((e, rec))
             files.append(rec)
@@ -194,7 +215,7 @@ class Indexer:
             if isinstance(data, OSError):
                 rec.status, rec.reason = "failed", f"no se pudo leer: {data.strerror or data}"
             else:
-                cached += self._one(rec, data, reader, secrets, facts, pending)
+                cached += self._one(rec, data, reader, secrets, facts, pending, engine)
             if len(pending) >= BATCH:
                 self.store.put_facts(pending)
                 pending.clear()
@@ -208,7 +229,16 @@ class Indexer:
             by_path[path].status, by_path[path].reason = "failed", message
         return files, facts, manifests, secrets, cached
 
-    def _one(self, rec: FileRecord, data: bytes, reader: ManifestReader, secrets: list, facts: dict[str, FileFacts], pending: list) -> int:
+    def _one(
+        self,
+        rec: FileRecord,
+        data: bytes,
+        reader: ManifestReader,
+        secrets: list,
+        facts: dict[str, FileFacts],
+        pending: list,
+        engine: EngineReader,
+    ) -> int:
         text = decode(data)
         if text is None:
             rec.category, rec.reason = "binary", "archivo binario"
@@ -218,6 +248,7 @@ class Indexer:
         rec.category = category_of(rec.path, rec.language, text[:1500])
         if is_manifest(rec.path):
             reader.read(rec.path, text)
+        engine.read(rec.path, text)
         if rec.category in {"source", "test", "config"} and not rec.path.endswith((".lock", "package-lock.json")):
             secrets += [(rec.path, kind, ln) for kind, ln in find_secrets(text)]
         if rec.category == "generated" or looks_minified(text):
@@ -257,8 +288,10 @@ def _languages(files: list[FileRecord]) -> list[dict]:
                     "loc": 0,
                     "support": "full"
                     if f.language in JS | {"python", "go", "java"}
+                    else "light"
+                    if f.language in LIGHT
                     else "syntax"
-                    if f.language in {"rust", "csharp"}
+                    if f.language == "rust"
                     else "none",
                 },
             )

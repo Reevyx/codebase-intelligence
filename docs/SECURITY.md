@@ -16,6 +16,14 @@ El contenido de un repositorio y el de una página web se tratan siempre como da
 | Enviar código a una IA | Desactivada por defecto. Con un proveedor externo, cada envío muestra el texto exacto y pide permiso. |
 | Instrucciones ocultas en el código | La evidencia va delimitada, la IA no tiene herramientas y las citas inexistentes se descartan. |
 
+## Página web, aplicación y encargos
+
+- **La página no tiene servidor.** La carpeta se lee dentro de la pestaña y no se envía. Solo hay conexiones a GitHub, y solo si pegas un enlace o abres un ejemplo. Una prueba lo comprueba.
+- **Todo se sirve desde la propia página**, con cada descarga del motor fijada por su sha256 al compilar.
+- **La aplicación no está firmada.** Junto a la descarga hay un `.sha256` para comprobarla.
+- **Los juegos instalados son de solo lectura.** No se desempaqueta, descifra ni descompila nada.
+- **Un encargo es texto que tú pegas en una IA.** El nivel «Exacto» incluye código. Los secretos detectados ya van ocultos, pero revisa el texto si el proyecto es privado.
+
 ## Ejecución aislada
 
 Las pruebas de un repositorio corren en `codeintel-sandbox`, una distribución de WSL dedicada, nunca en Windows ni en el proceso del servidor.

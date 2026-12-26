@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
-export const VIEWS = ["resumen", "preguntar", "arquitectura", "grafo", "codigo", "rutas", "diagnosticos", "dependencias", "pruebas", "versiones", "informe", "ajustes"] as const;
+export const VIEWS = ["resumen", "piezas", "juego", "mapa", "replicar", "detalles", "preguntar", "arquitectura", "grafo", "codigo", "rutas", "diagnosticos", "dependencias", "pruebas", "versiones", "informe", "ajustes"] as const;
 export type View = (typeof VIEWS)[number];
 /** `at` = archivo:línea abierto en el inspector; `sym` = símbolo inspeccionado. */
 export interface Location { project: number | null; view: View; params: Record<string, string> }

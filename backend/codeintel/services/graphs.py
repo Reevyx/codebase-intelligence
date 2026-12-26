@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict, defaultdict
+from collections.abc import Iterator
 
+from ..analyzers.light import LIGHT
 from ..graph.algorithms import group_edges, path_to, reach
 from ..models import Confidence, Edge, EdgeKind, Epistemic, Evidence, node_label, node_path
 from ..storage.db import Store
@@ -25,9 +27,20 @@ class RunGraph:
         for e in self.edges:
             self.out[e.src].append(e)
             self.inc[e.dst].append(e)
+        self.links = [*self._file_links()]
         self.children: dict[str, list[str]] = defaultdict(list)
         for sid, s in self.symbols.items():
             self.children[f"sym:{s['path']}::{s['parent']}" if s["parent"] else f"file:{s['path']}"].append(sid)
+
+    def _file_links(self) -> Iterator[Edge]:
+        """Relaciones entre archivos: imports y, donde el lenguaje no los tiene (C#, C++, GDScript, Lua), usos entre clases."""
+        for e in self.edges:
+            if e.kind == EdgeKind.IMPORTS:
+                yield e
+            elif e.kind in USAGE and (a := node_path(e.src)) in self.files and self.files[a or ""].language in LIGHT:
+                b = node_path(e.dst)
+                if b and a != b:
+                    yield e.model_copy(update={"src": f"file:{a}", "dst": f"file:{b}"})
 
     def adj(self, kinds: set[EdgeKind], reverse: bool = False) -> dict[str, set[str]]:
         out: dict[str, set[str]] = defaultdict(set)
@@ -87,8 +100,8 @@ class GraphService:
         # una línea cuenta una vez, aunque en Go importar un paquete enlace con todos sus archivos
         lines = {
             (e.src[5:], e.line, _group(e.dst[5:], depth)): (e.src[5:], e.dst[5:])
-            for e in g.edges
-            if e.kind == EdgeKind.IMPORTS and e.dst.startswith("file:") and e.dst[5:] in known
+            for e in g.links
+            if e.dst.startswith("file:") and e.dst[5:] in known
         }
         imports = lines.values()
         weights = group_edges([(a, b) for a, b in imports if a in known and b in known], lambda p: _group(p, depth))
@@ -125,12 +138,14 @@ class GraphService:
         g = self.get(rid)
         depth = _group_depth([p for p, f in g.files.items() if f.category in {"source", "test"} and f.loc])
         found: dict[tuple[str, int], list[str]] = defaultdict(list)
-        for e in g.edges:
-            if e.kind == EdgeKind.IMPORTS and e.dst.startswith("file:"):
+        verb: dict[tuple[str, int], str] = {}
+        for e in g.links:
+            if e.dst.startswith("file:"):
                 if _group(e.src[5:], depth) == src and _group(e.dst[5:], depth) == dst:
                     found[e.path, e.line].append(e.dst[5:])
+                    verb[e.path, e.line] = "importa" if e.kind == EdgeKind.IMPORTS else "usa"
         return [
-            {"path": p, "line": ln, "note": f"importa {to[0]}" + (f" y {len(to) - 1} más" if len(to) > 1 else "")}
+            {"path": p, "line": ln, "note": f"{verb[p, ln]} {to[0]}" + (f" y {len(to) - 1} más" if len(to) > 1 else "")}
             for (p, ln), to in list(found.items())[:200]
         ]
 
@@ -158,7 +173,11 @@ class GraphService:
             f = g.files.get(p)
             return f is not None and (tests or f.category != "test") and (not scope or p.startswith(scope) or nid == focus)
 
-        edges = [e for e in g.edges if e.kind in kinds and keep(e.src) and keep(e.dst)]
+        edges = [
+            e
+            for e in (g.links if level == "file" and not focus.startswith("sym:") else g.edges)
+            if (level == "file" or e.kind in kinds) and keep(e.src) and keep(e.dst)
+        ]
         if focus:
             both: dict[str, set[str]] = defaultdict(set)
             for e in edges:
@@ -358,14 +377,16 @@ class GraphService:
         """Archivos de los que dependen más archivos distintos (sin contar pruebas)."""
         g = self.get(rid)
         fan: dict[str, set[str]] = defaultdict(set)
-        for e in g.edges:
+        proof: dict[str, list[Edge]] = defaultdict(list)
+        for e in g.links:
             p = node_path(e.src)
-            if e.kind == EdgeKind.IMPORTS and e.dst.startswith("file:") and p in g.files and g.files[p].category != "test":
+            if e.dst.startswith("file:") and p in g.files and g.files[p].category != "test":
                 fan[e.dst].add(e.src)
+                proof[e.dst].append(e)
         ranked = sorted(fan.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:limit]
         out = []
         for n, srcs in ranked:
-            ev = [edge_dict(e) for e in g.inc[n] if e.kind == EdgeKind.IMPORTS and e.src in srcs][:5]
+            ev = [edge_dict(e) for e in proof[n][:5]]
             out.append({**g.node(n), "dependents": len(srcs), "evidence": ev})
         return out
 

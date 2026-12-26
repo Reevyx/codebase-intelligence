@@ -35,6 +35,7 @@ class ManifestData(BaseModel):
     go_modules: dict[str, str] = Field(default_factory=dict)  # módulo de Go -> carpeta
     errors: list[tuple[str, str]] = Field(default_factory=list)
     descriptions: list[ConfigEntry] = Field(default_factory=list)
+    globals: dict[str, str] = Field(default_factory=dict)  # nombre global de Godot -> script que lo define
 
 
 def is_manifest(path: str) -> bool:
@@ -56,10 +57,12 @@ def is_manifest(path: str) -> bool:
             "cargo.toml",
             "jsconfig.json",
             "procfile",
+            "packages.config",
             ".env.example",
             ".env.sample",
             ".env.template",
         }
+        or n.endswith((".csproj", ".vcxproj"))
         or REQUIREMENTS.search(path) is not None
         or (n.startswith("tsconfig") and n.endswith(".json"))
         or n == "dockerfile"
@@ -154,6 +157,9 @@ class ManifestReader:
                     if re.search(r"(implementation|api|compile|compileOnly|runtime|runtimeOnly)$", g[1], re.I):
                         version, scope = g[4] or "", "dev" if g[1].startswith("test") else "runtime"
                         self._dep("maven", f"{g[2]}:{g[3]}", version, path, text.count("\n", 0, g.start(2)) + 1, scope)
+            elif name.endswith((".csproj", ".vcxproj")) or name == "packages.config":
+                for g in re.finditer(r"<(?:PackageReference\s+Include|package\s+id)=\"([^\"]+)\"(?:\s+[Vv]ersion=\"([^\"]*)\")?", text):
+                    self._dep("nuget", g[1], g[2] or "", path, text.count("\n", 0, g.start()) + 1, installed=g[2] or "")
             elif name == "cargo.toml":
                 self._cargo(path, text)
             elif name.startswith("tsconfig") or name == "jsconfig.json":

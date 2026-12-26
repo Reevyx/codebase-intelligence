@@ -23,12 +23,33 @@ test.afterEach(() => { expect(problems.splice(0)).toEqual([]); });
 test("abre y analiza un repositorio local", async ({ request }) => {
   for (const p of await (await request.get("/api/projects")).json()) expect((await request.delete(`/api/projects/${p.id}`)).ok()).toBe(true);
   await page.goto("/");
-  await page.getByLabel(/Carpeta, archivo comprimido/).fill(REPO);
+  await page.getByLabel(/O pega un enlace de GitHub/).fill(REPO);
   await page.getByRole("button", { name: "Abrir", exact: true }).click();
-  await page.getByRole("button", { name: "Analizar repositorio" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Resumen" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".intro h1")).toHaveText("shop", { timeout: 30_000 });  // se analiza solo
+  await expect(page.locator(".tile").first()).toBeVisible();
+  await shot(page, "01-vista");
+  await page.getByRole("button", { name: /Detalle técnico/ }).click();
+  await go(page, "Cifras", "Cifras del análisis");
   await expect(page.getByText("Llamadas con destino conocido")).toBeVisible();
-  await shot(page, "01-resumen");
+});
+
+test("elige una pieza y copia el encargo para una IA", async () => {
+  await go(page, "Vista general", "shop");
+  await page.locator(".tile").first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Piezas" })).toBeVisible();
+  const title = await page.locator(".detail h2").textContent();
+  await page.getByRole("button", { name: "Replicar esta pieza" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: /Tu encargo está listo/ })).toBeVisible();
+  await expect(page.locator(".choose input:checked")).toHaveCount(1);
+  await page.getByRole("radio", { name: /Exacto/ }).check();
+  await expect(page.locator(".result:not(.stale) .messages pre").first()).toContainText(title!);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: /^Copiar/ }).first().click();
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n")).toBe(await page.locator(".messages pre").first().textContent());
+  await shot(page, "01b-replicar");
+  await go(page, "Mapa", "Mapa");
+  await page.waitForTimeout(800);
+  await shot(page, "01c-mapa");
 });
 
 test("busca un símbolo y llega a su código, sus llamadas y su impacto", async () => {
@@ -63,7 +84,7 @@ test("responde con citas y guarda el historial", async () => {
 });
 
 test("arquitectura y grafo se dibujan", async () => {
-  await go(page, "Arquitectura", "Arquitectura");
+  await go(page, "Carpetas", "Carpetas");
   await expect(page.locator(".graph canvas").first()).toBeVisible();
   await page.locator(".graph-side .sym").first().click();
   await page.waitForTimeout(800);
@@ -106,7 +127,7 @@ test("diagnósticos, dependencias, pruebas e informe", async () => {
   await shot(page, "11-pruebas");
   await go(page, "Informe", /Informe/);
   await expect(page.locator(".report .claim").first()).toBeVisible();
-  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Exportar Markdown" }).click()]);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Exportar Markdown" }).click()]);
   expect(file.suggestedFilename()).toMatch(/\.md$/);
 });
 
@@ -149,13 +170,13 @@ test("compara dos versiones", async () => {
 });
 
 test("tema oscuro y pantalla estrecha sin desbordes", async () => {
-  await go(page, "Resumen", "Resumen");
+  await go(page, "Vista general", "shop");
   const other = page.getByRole("button", { name: "Tema oscuro" });
   if (await other.isVisible()) await other.click();
-  await go(page, "Arquitectura", "Arquitectura");
+  await go(page, "Carpetas", "Carpetas");
   await page.waitForTimeout(800);
   await shot(page, "13-oscuro");
-  await go(page, "Resumen", "Resumen");
+  await go(page, "Vista general", "shop");
   await page.setViewportSize({ width: 400, height: 850 });
   await page.locator(".inspector .close").click();
   await expect(page.locator(".inspector")).toHaveCount(0);
@@ -172,6 +193,6 @@ test("ajustes: exclusiones, capacidades y quitar el proyecto sin tocar la carpet
   await shot(page, "15-ajustes");
   await page.getByRole("button", { name: "Quitar proyecto" }).click();
   await page.getByRole("button", { name: /^Sí, quitar/ }).click();
-  await expect(page.getByLabel(/Carpeta, archivo comprimido/)).toBeVisible();
+  await expect(page.getByLabel(/O pega un enlace de GitHub/)).toBeVisible();
   await shot(page, "16-inicio");
 });

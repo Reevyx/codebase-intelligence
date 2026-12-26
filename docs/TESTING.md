@@ -18,9 +18,11 @@ scripts\test.ps1 -Perf      # añade el benchmark
 | `test_security.py` | Escapes de ruta, secretos, origen de peticiones y SSRF. |
 | `test_insight.py` | Informe, preguntas, impacto, flujos y comparación. |
 | `test_execution.py` | Permisos, plan, traza falsificada y contraste. Las `sandbox` usan el entorno real con código hostil, y se omiten si no está preparado. |
+| `test_games.py` | Godot, Unity, Unreal, juegos instalados, piezas y encargos. |
 | `test_api.py`, `test_ai.py`, `test_research.py` | API, IA simulada e investigación. Una prueba `live` consulta internet. |
 | `test_perf.py` | Benchmark (`-m perf`). |
 | `frontend/src/app.test.tsx` | Navegación, texto sin HTML, errores y consentimiento de IA. |
+| `frontend/e2e-web/web.spec.ts` | La página publicada. |
 | `frontend/e2e/app.spec.ts` | Recorrido completo en Edge, sin errores de consola. Deja capturas en `.cache/e2e/shots`. |
 
 El e2e usa el Edge instalado y el puerto 8799, con datos propios en `.cache/e2e`.
@@ -169,15 +171,24 @@ En estos dos no hay relaciones anotadas a mano, así que solo se conoce la cober
 
 **Casos límite con el modelo real.** Un prompt que no cabe y un modelo ausente dan un error claro. Un comentario del repositorio con órdenes falsas fue ignorado en la única prueba hecha; no demuestra inmunidad.
 
-## Demostración en GitHub Pages
-
-Es la interfaz compilada con `--mode demo`. En lugar de un servidor usa `frontend/demo/demo.json`, que contiene respuestas reales grabadas. La búsqueda se recalcula en el navegador sobre esos datos.
+## Página web
 
 ```powershell
-backend\.venv\Scripts\python.exe scripts\grabar_demo.py   # vuelve a grabar; tarda alrededor de un minuto y medio
 cd frontend
-npm run build:demo
-npm run e2e:demo                                          # con DEMO_URL prueba la publicada
+npm run build:web      # reúne el motor y compila en dist-web
+npm run e2e:web        # carpeta, ZIP, tres repositorios de GitHub y teléfono; con WEB_URL prueba la publicada
+cd ..
+backend\.venv\Scripts\python web\paridad.py CARPETA   # compara el resultado con el de escritorio
 ```
 
-El contenido de `frontend/dist-demo` se publica en la rama `gh-pages`.
+`e2e:web` comprueba también que, al abrir una carpeta, la pestaña no se conecta a ningún otro sitio.
+
+## Aplicación para Windows
+
+```powershell
+cd frontend; npm run build; cd ..
+backend\.venv\Scripts\pip install -e backend[app]
+backend\.venv\Scripts\python scripts\empaquetar.py
+```
+
+Tarda unos dos minutos. Prueba el resultado en una carpeta vacía. `--sin-ventana` arranca solo el servidor. Si algo falla, mira `datos\registro.txt`.

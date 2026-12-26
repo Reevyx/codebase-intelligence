@@ -1,98 +1,126 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { analyze, api, type Capabilities, DEMO, message, type Project, query, REPO_URL, type Run, type SymbolInfo, useApi } from "./api";
+import { analyze, api, type Capabilities, message, type Profile, type Project, query, type Run, type SymbolInfo, useApi, WEB } from "./api";
+import { Home } from "./Home";
+import { Icon, type IconName } from "./icons";
 import { Inspector } from "./Inspector";
 import { useNav, type View } from "./nav";
-import { Empty, Failure, KIND, Loading, num } from "./ui";
+import { PicksProvider, usePicks } from "./picks";
+import { Empty, Failure, KIND, Loading, num, useTheme } from "./ui";
 import { Ask } from "./views/Ask";
 import { Dependencies } from "./views/Dependencies";
+import { Details } from "./views/Details";
 import { Explorer, Routes } from "./views/Explore";
+import { Game } from "./views/Game";
 import { Architecture, Graph } from "./views/Graphs";
+import { PieceMap } from "./views/PieceMap";
 import { Overview } from "./views/Overview";
+import { Pieces } from "./views/Pieces";
 import { Findings, TestsView } from "./views/Quality";
+import { Replicate } from "./views/Replicate";
 import { Report, SettingsView } from "./views/Report";
 import { Versions } from "./views/Versions";
 
 export interface ViewProps { base: string; run: number; project: number }
+export interface ProfileProps extends ViewProps { profile: Profile }
 
-const MENU: [string, [View, string][]][] = [
-  ["Comprender", [["resumen", "Resumen"], ["preguntar", "Preguntar"], ["arquitectura", "Arquitectura"], ["informe", "Informe"]]],
-  ["Explorar", [["codigo", "Código"], ["grafo", "Grafo"], ["rutas", "API y flujos"]]],
-  ["Evaluar", [["diagnosticos", "Diagnósticos"], ["dependencias", "Dependencias"], ["pruebas", "Pruebas"], ["versiones", "Versiones"]]],
-];
+const MAIN: [View, string, IconName][] = [["resumen", "Vista general", "vista"], ["piezas", "Piezas", "piezas"], ["juego", "Juego", "juego"], ["mapa", "Mapa", "mapa"], ["preguntar", "Preguntar", "preguntar"]];
+const MORE: [View, string][] = [["codigo", "Código"], ["detalles", "Cifras"], ["arquitectura", "Carpetas"], ["grafo", "Grafo"], ["rutas", "API y flujos"], ["diagnosticos", "Diagnósticos"], ["dependencias", "Dependencias"],
+  ["pruebas", "Pruebas"], ["versiones", "Versiones"], ["informe", "Informe"], ["ajustes", "Ajustes"]];
 
 export function App() {
   const nav = useNav();
   const projects = useApi<Project[]>("/projects");
   const caps = useApi<Capabilities>("/capabilities");
+  const [note, setNote] = useState<{ id: number; text: string } | null>(null);
   const current = projects.data?.find((p) => p.id === nav.project);
-  if (projects.error) return <main className="solo"><Failure text={projects.error} retry={projects.reload} /></main>;
-  if (!projects.data) return <main className="solo"><Loading what={DEMO ? "Cargando la demostración" : "Conectando con el servidor local"} /></main>;
-  if (!current) return <Home projects={projects.data} missing={nav.project !== null} onAdded={(p) => { projects.reload(); nav.select(p.id); }} />;
-  return <Workspace key={current.id} project={current} caps={caps.data} reload={projects.reload} />;
+  if (projects.error && !WEB) return <main className="solo"><Failure text={projects.error} retry={projects.reload} /></main>;
+  if (!projects.data && !WEB) return <main className="solo"><Loading what="Conectando con el servidor local" /></main>;
+  if (!current) return <Home projects={projects.data ?? []} missing={nav.project !== null && !!projects.data && !projects.loading} onAdded={(id, text) => { setNote(text ? { id, text } : null); projects.reload(); nav.select(id); }} />;
+  return <PicksProvider key={current.id} project={current.id}><Workspace project={current} caps={caps.data} reload={projects.reload} note={note?.id === current.id ? note.text : ""} /></PicksProvider>;
 }
 
-const DemoNote = () => <p className="demo-note">Demostración con resultados grabados de un proyecto de ejemplo. Para analizar tu código, <a href={REPO_URL}>instala la aplicación</a>.</p>;
-
-function useTheme() {
-  const [theme, set] = useState(() => localStorage.getItem("tema") ?? (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
-  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem("tema", theme); }, [theme]);
-  return <button className="quiet" onClick={() => set(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Tema claro" : "Tema oscuro"}</button>;
-}
-
-function Workspace({ project, caps, reload }: { project: Project; caps?: Capabilities; reload: () => void }) {
+function Workspace({ project, caps, reload, note }: { project: Project; caps?: Capabilities; reload: () => void; note: string }) {
   const nav = useNav();
   const theme = useTheme();
+  const picks = usePicks();
   const [active, setActive] = useState<Run | null>(null);
   const [error, setError] = useState("");
   const started = useRef(false);
   const run = project.last_run;
   const start = useCallback(async () => {
     setError("");
+    setActive({ phase: "Empezando", done: 0, total: 0 } as Run);
     try {
       const r = await analyze(project.id, "", setActive);
       if (r.status !== "done" && r.status !== "cancelled") setError(r.error || "El análisis no terminó.");
       reload();
     } catch (e) { setError(message(e)); } finally { setActive(null); }
   }, [project.id, reload]);
-  useEffect(() => {  // retoma el progreso de un análisis que ya estaba en marcha al abrir la página
+  useEffect(() => {  // un proyecto nuevo se analiza solo; si ya había un análisis en marcha, se retoma su progreso
     if (started.current) return;
     started.current = true;
-    api<Run[]>(`/projects/${project.id}/runs`).then((r) => { if (r.some((x) => x.status === "running" && x.ref === (project.settings.head ?? ""))) void start(); }, () => undefined);
+    api<Run[]>(`/projects/${project.id}/runs`).then((r) => { if (r.length === 0 || r.some((x) => x.status === "running" && x.ref === (project.settings.head ?? ""))) void start(); }, () => undefined);
   }, [project.id, project.settings.head, start]);
 
   const base = `/projects/${project.id}`;
   const v = run && { base, run: run.id, project: project.id };
+  const profile = useApi<Profile>(v ? `${base}/profile?${query({ run: v.run })}` : null);
+  const q = profile.data;
+  const isGame = q?.kind === "game" || q?.kind === "installed" || !!q?.scenes.length;
+  const technical = MORE.some(([id]) => id === nav.view);
+  const [more, setMore] = useState(() => technical || localStorage.getItem("tecnico") === "1");
+  useEffect(() => { if (technical) setMore(true); }, [technical]);
   const inspecting = !!v && !!(nav.params.at || nav.params.sym) && !(nav.view === "codigo" && !nav.params.sym);
-  const views = (p: ViewProps): Record<View, () => React.ReactNode> => ({
-    resumen: () => <Overview {...p} />, preguntar: () => <Ask {...p} caps={caps} />, arquitectura: () => <Architecture {...p} />, grafo: () => <Graph {...p} />,
-    codigo: () => <Explorer {...p} />, rutas: () => <Routes {...p} />, diagnosticos: () => <Findings {...p} />, dependencias: () => <Dependencies {...p} />,
-    pruebas: () => <TestsView {...p} />, versiones: () => <Versions {...p} cloned={!!project.settings.head} />, informe: () => <Report {...p} />,
-    ajustes: () => <SettingsView {...p} caps={caps} info={project} onRemoved={() => { nav.select(null); reload(); }} />,
-  });
+  const view = (p: ViewProps): React.ReactNode => {
+    if (MAIN.some(([id]) => id === nav.view && id !== "preguntar") || nav.view === "replicar") {
+      if (profile.error) return <Failure text={profile.error} retry={profile.reload} />;
+      if (!q) return <Loading what="Ordenando las piezas" />;
+      const all = { ...p, profile: q };
+      if (nav.view === "piezas") return <Pieces {...all} />;
+      if (nav.view === "juego") return <Game {...all} />;
+      if (nav.view === "mapa") return <PieceMap {...all} />;
+      if (nav.view === "replicar") return <Replicate {...all} />;
+      return <Overview {...all} loc={run!.meta.loc} files={run!.meta.files} languages={run!.meta.languages} />;
+    }
+    return ({
+      preguntar: () => <Ask {...p} caps={caps} />, arquitectura: () => <Architecture {...p} />, grafo: () => <Graph {...p} />, detalles: () => <Details {...p} />,
+      codigo: () => <Explorer {...p} />, rutas: () => <Routes {...p} />, diagnosticos: () => <Findings {...p} />, dependencias: () => <Dependencies {...p} />,
+      pruebas: () => <TestsView {...p} />, versiones: () => <Versions {...p} cloned={!!project.settings.head} />, informe: () => <Report {...p} name={project.name} />,
+      ajustes: () => <SettingsView {...p} caps={caps} info={project} onRemoved={() => { nav.select(null); reload(); }} />,
+    } as Partial<Record<View, () => React.ReactNode>>)[nav.view]?.();
+  };
+  const tab = (id: View, name: string, icon?: IconName) => <button key={id} disabled={!run} aria-current={nav.view === id ? "page" : undefined} onClick={() => nav.go(id)}>{icon && <Icon name={icon} />}{name}</button>;
   return (
     <div className={`shell${inspecting ? " inspecting" : ""}`}>
       <header className="top">
-        <button className="brand" onClick={() => nav.select(null)} title="Cambiar de proyecto">Codebase Intelligence</button>
-        <span className="project" title={project.root}>{project.name}{run?.meta.git && <small> {run.meta.git.branch} · {run.meta.git.commit.slice(0, 8)}</small>}</span>
+        <button className="brand" onClick={() => nav.select(null)} title="Abrir otro proyecto"><span aria-hidden="true">←</span> Proyectos</button>
+        <span className="project" title={project.root}><b>{q?.name ?? project.name}</b>{run?.meta.git && <small> {run.meta.git.branch} {run.meta.git.commit.slice(0, 8)}</small>}</span>
         {v && <SearchBox {...v} />}
-        {active ? <Progress run={active} /> : !DEMO && <button className={run ? "" : "primary"} onClick={start}>{run ? "Volver a analizar" : "Analizar"}</button>}
+        {active ? <Progress run={active} /> : !WEB && run && <button onClick={start}>Volver a analizar</button>}
         {theme}
-        {DEMO && <DemoNote />}
       </header>
       <nav className="menu" aria-label="Secciones">
-        {MENU.map(([group, items]) => <div key={group}><h2>{group}</h2>{items.map(([id, name]) => <button key={id} disabled={!run} aria-current={nav.view === id ? "page" : undefined} onClick={() => nav.go(id)}>{name}</button>)}</div>)}
-        <button className="menu-end" disabled={!run} aria-current={nav.view === "ajustes" ? "page" : undefined} onClick={() => nav.go("ajustes")}>Ajustes</button>
+        <button className="primary replicate" disabled={!run} aria-current={nav.view === "replicar" ? "page" : undefined} onClick={() => nav.go("replicar")}><Icon name="replicar" />Replicar{picks.ids.length > 0 && <span className="count" aria-label={`${picks.ids.length} elegidas`}>{picks.ids.length}</span>}</button>
+        <div>{MAIN.filter(([id]) => id !== "juego" || isGame).map(([id, name, icon]) => tab(id, name, icon))}</div>
+        <div className="more"><button className="more-head" aria-expanded={more} onClick={() => { localStorage.setItem("tecnico", more ? "0" : "1"); setMore(!more); }}>Detalle técnico <span aria-hidden="true">{more ? "▾" : "▸"}</span></button>
+          {more && MORE.filter(([id]) => !WEB || id !== "versiones").map(([id, name]) => tab(id, name))}</div>
       </nav>
       <main id="principal">
         {error && <Failure text={error} retry={start} />}
-        {v ? <div className="view" key={`${nav.view}-${v.run}`}>{views(v)[nav.view]()}</div>
-          : active ? <Loading what={active.phase} />
-          : <Empty title={`${project.name} está listo para analizar`}><p>El análisis lee los archivos sin ejecutar nada y sin enviar datos fuera de tu equipo.</p><p className="muted">{project.root}</p><button className="primary" onClick={start}>Analizar repositorio</button></Empty>}
+        {note && <p className="banner">{note}</p>}
+        {v ? <div className="view" key={`${nav.view}-${v.run}`}>{view(v)}</div>
+          : active ? <First run={active} name={project.name} />
+          : <Empty title={`${project.name} está sin analizar`}><p className="muted">{project.root}</p><button className="primary" onClick={start}>Analizar</button></Empty>}
       </main>
       {inspecting && v && <Inspector {...v} />}
     </div>
   );
 }
+
+const First = ({ run, name }: { run: Run; name: string }) => (
+  <div className="first" role="status"><h1>Leyendo {name}</h1><progress value={run.total ? run.done : undefined} max={run.total || undefined} aria-label="Progreso del análisis" />
+    <p>{run.phase || "Empezando"}{run.total > 0 && `: ${num(run.done)} de ${num(run.total)}`}</p><p className="muted">Solo se leen archivos. No se ejecuta nada ni sale nada de tu equipo.</p></div>
+);
 
 function Progress({ run }: { run: Run }) {
   const [stopping, setStopping] = useState(false);
@@ -100,7 +128,7 @@ function Progress({ run }: { run: Run }) {
     <div className="progress" role="status">
       <span>{run.phase}{run.total > 0 && run.phase.startsWith("Analizando") && ` ${num(run.done)} de ${num(run.total)}`}</span>
       {run.total > 0 && <progress value={run.done} max={run.total} aria-label="Progreso del análisis" />}
-      <button disabled={stopping} onClick={() => { setStopping(true); void api(`/runs/${run.id}/cancel`, { method: "POST" }).catch(() => setStopping(false)); }}>{stopping ? "Cancelando" : "Cancelar"}</button>
+      <button disabled={stopping} onClick={() => { setStopping(true); if (WEB) return window.location.replace(window.location.pathname); void api(`/runs/${run.id}/cancel`, { method: "POST" }).catch(() => setStopping(false)); }}>{stopping ? "Cancelando" : "Cancelar"}</button>
     </div>
   );
 }
@@ -154,45 +182,5 @@ function SearchBox({ base, run }: ViewProps) {
         </div>
       )}
     </div>
-  );
-}
-
-interface Listing { path: string; parent: string | null; entries: { name: string; path: string; repo: boolean; archive: boolean }[] }
-
-function Home({ projects, missing, onAdded }: { projects: Project[]; missing: boolean; onAdded: (p: Project) => void }) {
-  const nav = useNav();
-  const theme = useTheme();
-  const [source, setSource] = useState("");
-  const [browse, setBrowse] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const list = useApi<Listing>(browse === null ? null : `/fs?${query({ path: browse })}`);
-  const add = async (value: string) => {
-    setBusy(true); setError("");
-    try { onAdded(await api<Project>("/projects", { body: { source: value } })); } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  };
-  return (
-    <main className="home">
-      <div className="home-head"><h1>Codebase Intelligence</h1>{theme}</div>
-      <p className="lead">Abre un repositorio y entiéndelo con respuestas que enlazan a la línea de código que las respalda.</p>
-      {DEMO && <DemoNote />}
-      {missing && <p className="banner">Ese proyecto ya no existe. Elige otro o abre uno nuevo.</p>}
-      {!DEMO && <form className="open" onSubmit={(e) => { e.preventDefault(); void add(source); }}>
-        <label htmlFor="src">Carpeta, archivo comprimido o URL de Git</label>
-        <div><input id="src" value={source} placeholder="D:\proyectos\mi-app o https://github.com/usuario/repo" onChange={(e) => setSource(e.target.value)} autoComplete="off" spellCheck={false} />
-          <button type="button" onClick={() => setBrowse(browse === null ? "" : null)}>Examinar</button><button className="primary" disabled={busy || !source.trim()}>{busy ? "Abriendo" : "Abrir"}</button></div>
-        <p className="muted">Abrir y analizar no ejecuta el código. Con una URL se descarga una copia por HTTPS.</p>
-      </form>}
-      {error && <Failure text={error} />}
-      {browse !== null && <section className="browser" aria-label="Elegir carpeta">
-        {list.error ? <Failure text={list.error} retry={() => setBrowse("")} /> : !list.data ? <Loading /> : <>
-          <div className="browser-head"><span className="path">{list.data.path || "Este equipo"}</span>{list.data.path && <button className="primary" disabled={busy} onClick={() => add(list.data!.path)}>Abrir esta carpeta</button>}</div>
-          <ul>{list.data.parent !== null && <li><button onClick={() => setBrowse(list.data!.parent!)}>Subir un nivel</button></li>}
-            {list.data.entries.map((e) => <li key={e.path}><button disabled={busy} onClick={() => (e.archive ? add(e.path) : setBrowse(e.path))}>{e.name}{e.repo && <span className="kind">Git</span>}{e.archive && <span className="kind">comprimido</span>}</button></li>)}
-            {list.data.entries.length === 0 && <li className="muted pad">No hay subcarpetas.</li>}</ul></>}
-      </section>}
-      {projects.length > 0 && <section><h2>Proyectos</h2><ul className="projects">{projects.map((p) => <li key={p.id}><button onClick={() => nav.select(p.id)}><b>{p.name}</b><small>{p.root}</small>
-        <span>{p.last_run ? `${num(p.last_run.meta.indexed)} archivos, ${num(p.last_run.meta.loc)} líneas` : "sin analizar"}</span></button></li>)}</ul></section>}
-    </main>
   );
 }

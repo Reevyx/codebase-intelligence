@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
@@ -22,11 +23,13 @@ from .. import __version__
 from ..ai import providers
 from ..ai.synthesis import bundle, synthesize
 from ..analyzers import default_registry
-from ..config import PROJECT_ROOT, Settings
+from ..config import RESOURCES, Settings, data_root
 from ..ingestion import archive, git
+from ..ingestion.installed import installed_games
 from ..models import Dependency
 from ..research.service import ResearchService, minimize
 from ..research.web import WebClient, WebError
+from ..security.tls import system_context
 from ..services import execution
 from ..services.compare import CompareService
 from ..services.content import ContentError, ContentService
@@ -34,10 +37,13 @@ from ..services.execution import ExecutionError, ExecutionService
 from ..services.graphs import GraphService
 from ..services.indexer import Indexer
 from ..services.insight import InsightService, to_markdown
+from ..services.pieces import PieceService
 from ..services.qa import QAService
+from ..services.replicate import ReplicateBody, ReplicateService
 from ..storage.db import Store
 
 log = logging.getLogger("codeintel.api")
+GITHUB_URL = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.I)
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 
 
@@ -54,6 +60,8 @@ class Services:
         self.compare = CompareService(self.store, self.graphs)
         self.content = ContentService(self.store, settings.max_file_bytes)
         self.execution = ExecutionService(self.store, self.graphs)
+        self.pieces = PieceService(self.graphs, self.insight)
+        self.replicate = ReplicateService(self.graphs, self.insight, self.pieces, self.content)
         self.research = ResearchService(WebClient(self.store, settings.http_timeout))
 
 
@@ -178,7 +186,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": __version__}
+        return {"status": "ok", "version": __version__, "data": str(data_root())}
 
     @app.get("/api/capabilities")
     def capabilities(s: Svc):
@@ -229,6 +237,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # --- proyectos y análisis ---
 
+    @app.get("/api/installed-games")
+    def games():
+        return installed_games()
+
+    @app.post("/api/pick-folder")
+    def pick_folder():
+        """Abre el selector de carpetas de Windows en este equipo y devuelve lo elegido."""
+        return {"path": ask_folder()}
+
     @app.get("/api/projects")
     def list_projects(s: Svc):
         return s.store.projects()
@@ -239,6 +256,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if re.match(r"^[a-z]+://", src) or src.startswith("git@"):
             name = re.sub(r"\.git$", "", src.rstrip("/").rsplit("/", 1)[-1])
             dest = s.settings.workspaces_dir / f"{re.sub(r'[^A-Za-z0-9._-]', '_', name)[:60]}-{uuid.uuid4().hex[:8]}"
+            if shutil.which("git") is None and (gh := GITHUB_URL.match(src)):
+                root = _download_github(gh[1], gh[2], dest, s.settings)
+                return s.store.project(s.store.add_project(name, str(root), src))
             try:
                 git.clone(src, dest)
             except git.GitError:
@@ -318,6 +338,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/projects/{pid}/overview")
     def overview(run: Run, s: Svc):
         return s.insight.overview(run["id"])
+
+    @app.get("/api/projects/{pid}/profile")
+    def profile(project: Project, run: Run, s: Svc):
+        """Qué es el proyecto, en qué piezas se divide y, si es un juego, sus escenas, controles y recursos."""
+        data = s.pieces.profile(run["id"])
+        return {
+            **data,
+            "name": data.get("title") or project["name"],
+            "pieces": s.pieces.pieces(run["id"]),
+            "entrypoints": s.insight.entrypoints(run["id"])[:6],
+        }
+
+    @app.post("/api/projects/{pid}/replicate")
+    def replicate(project: Project, run: Run, body: ReplicateBody, s: Svc):
+        return s.replicate.build(project, run, body)
 
     @app.get("/api/projects/{pid}/files")
     def files(run: Run, s: Svc):
@@ -524,7 +559,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # --- interfaz compilada ---
 
-    dist = PROJECT_ROOT / "frontend" / "dist"
+    dist = RESOURCES / "frontend" / "dist"
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
@@ -538,6 +573,54 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return PlainTextResponse("La interfaz no está compilada. Ejecuta scripts/build.ps1.", 503)
 
     return app
+
+
+def ask_folder() -> str:
+    try:
+        import tkinter
+        from tkinter import filedialog
+
+        root = tkinter.Tk()
+    except Exception as e:  # sin escritorio o sin Tk
+        raise HTTPException(501, "no se puede abrir el selector de carpetas aquí: escribe la ruta") from e
+    try:
+        root.withdraw()
+        root.attributes("-topmost", True)
+        return (
+            str(Path(p))
+            if (p := filedialog.askdirectory(parent=root, title="Elige la carpeta del proyecto o del juego", mustexist=True))
+            else ""
+        )
+    finally:
+        root.destroy()
+
+
+def _download_github(owner: str, repo: str, dest: Path, settings: Settings) -> Path:
+    """Sin Git instalado: descarga el ZIP público de la rama principal y lo extrae con los mismos límites que cualquier otro."""
+    dest.mkdir(parents=True)
+    packed = dest.with_suffix(".zip")
+    try:
+        url = f"https://codeload.github.com/{owner}/{repo}/zip/HEAD"
+        with (
+            httpx.stream("GET", url, timeout=settings.http_timeout, follow_redirects=False, verify=system_context()) as r,
+            packed.open("wb") as f,
+        ):
+            if r.status_code != 200:
+                raise git.GitError("ese repositorio no existe, está vacío o es privado")
+            size = 0
+            for chunk in r.iter_bytes():
+                size += len(chunk)
+                if size > settings.max_archive_bytes:
+                    raise git.GitError("el repositorio supera el tamaño máximo")
+                f.write(chunk)
+        archive.extract(packed, dest, settings.max_archive_bytes)
+    except (httpx.HTTPError, git.GitError, archive.ArchiveError) as e:
+        _remove_tree(dest)
+        raise e if not isinstance(e, httpx.HTTPError) else git.GitError("no se pudo descargar el repositorio de GitHub") from e
+    finally:
+        packed.unlink(missing_ok=True)
+    inner = list(dest.iterdir())
+    return inner[0] if len(inner) == 1 and inner[0].is_dir() else dest
 
 
 def _remove_tree(path: Path) -> None:

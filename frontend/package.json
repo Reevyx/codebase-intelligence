@@ -1,14 +1,14 @@
 {
   "name": "codebase-intelligence-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "build:demo": "vite build --mode demo && node -e \"fs.cpSync('demo','dist-demo',{recursive:true})\"",
-    "e2e:demo": "playwright test -c playwright.demo.config.ts",
+    "build:web": "node ../web/compilar.mjs",
+    "e2e:web": "playwright test -c playwright.web.config.ts",
     "test": "vitest run",
     "e2e": "playwright test"
   },

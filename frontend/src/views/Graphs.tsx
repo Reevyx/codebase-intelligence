@@ -20,7 +20,7 @@ export function Architecture({ base, run }: ViewProps) {
       const layers = GROUPS.filter((g) => d.nodes.some((n) => n.layer === g));
       return (
         <div className="page graphpage">
-          <div className="page-head"><h1>Arquitectura</h1><div className="legend">{layers.map((g) => <span key={g}><i className="dot" style={{ background: `var(${groupVar(g)})` }} />{g}</span>)}</div></div>
+          <div className="page-head"><h1>Carpetas</h1><div className="legend">{layers.map((g) => <span key={g}><i className="dot" style={{ background: `var(${groupVar(g)})` }} />{g}</span>)}</div></div>
           <p className="muted">Cada nodo es un directorio; el tamaño indica sus líneas. Las flechas son imports: selecciona una para ver los que la justifican.</p>
           <div className="graph-split">
             {graph && graph.nodes.length ? <GraphCanvas {...graph} layout="capas" label={`Mapa de ${d.nodes.length} módulos y ${d.edges.length} dependencias`} selected={pick.node ?? pick.edge?.join("\n")}

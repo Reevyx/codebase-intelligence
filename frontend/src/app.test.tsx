@@ -8,6 +8,10 @@ import { Claims, Rich } from "./ui";
 import { buildTree } from "./views/Explore";
 import { ResearchResult } from "./views/Dependencies";
 import { Execution } from "./views/Execution";
+import { PicksProvider } from "./picks";
+import { squarify } from "./Treemap";
+import { Replicate } from "./views/Replicate";
+import type { Profile } from "./api";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 /** Servidor simulado: la primera ruta que encaja responde. */
@@ -72,13 +76,13 @@ test("si el servidor no responde se explica y se puede reintentar", async () => 
   expect((await screen.findByRole("alert")).textContent).toContain("No hay conexión");
   server([["/projects", []], ["/capabilities", caps]]);
   await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-  expect(await screen.findByLabelText(/Carpeta, archivo comprimido/)).toBeTruthy();
+  expect(await screen.findByLabelText(/O pega un enlace de GitHub/)).toBeTruthy();
 });
 
 test("abrir una ruta inválida muestra el motivo del servidor", async () => {
   vi.stubGlobal("fetch", async (_: string, i?: RequestInit) => (i?.method === "POST" ? json({ detail: "la carpeta no existe" }, 400) : json([])));
   mount();
-  await userEvent.type(await screen.findByLabelText(/Carpeta, archivo comprimido/), "D:/nada");
+  await userEvent.type(await screen.findByLabelText(/O pega un enlace de GitHub/), "D:/nada");
   await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
   expect((await screen.findByRole("alert")).textContent).toBe("la carpeta no existe");
 });
@@ -86,7 +90,7 @@ test("abrir una ruta inválida muestra el motivo del servidor", async () => {
 test("la IA externa no recibe nada hasta que se autoriza el envío", async () => {
   const answer = { id: 5, question: "¿q?", intent: "x", methods: [], sections: [], limitations: [], next_steps: [], confidence: "low", mode: "determinista", target: null, synthesis: null };
   const calls = server([["/projects/1/ask/preview", { prompt: "TEXTO EXACTO", files: ["a.py"], characters: 12 }], ["/projects/1/ask", answer], ["/projects/1/history/5", { kind: "pregunta", question: "¿q?", run_id: 7, answer }],
-    ["/projects/1/history", []], ["/projects/1/runs", []], ["/projects", [project]], ["/capabilities", caps]]);
+    ["/projects/1/history", []], ["/projects/1/runs", []], ["/projects/1/profile", { kind: "app", name: "tienda", scenes: [], pieces: [] }], ["/projects", [project]], ["/capabilities", caps]]);
   window.location.hash = "#/1/preguntar?inv=5";
   mount();
   await userEvent.click(await screen.findByRole("button", { name: "Sintetizar con IA" }));
@@ -113,4 +117,32 @@ describe("ejecución aislada", () => {
     await userEvent.click(go);
     await waitFor(() => expect(calls.find((c) => c.body)?.body).toEqual({ consent: true, download: false, packages: ["pytest"], target: "", seconds: 300 }));
   });
+});
+
+test("el mapa de piezas ocupa todo el espacio sin solaparse ni salirse", () => {
+  const values = [500, 300, 120, 60, 20, 5];
+  const boxes = squarify(values, 800, 400);
+  boxes.forEach((b, i) => {
+    expect(b.w * b.h).toBeCloseTo((values[i]! / 1005) * 800 * 400, 3);
+    expect(b.x >= -1e-6 && b.y >= -1e-6 && b.x + b.w <= 800 + 1e-6 && b.y + b.h <= 400 + 1e-6).toBe(true);
+    for (const o of boxes.slice(i + 1)) expect(Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x) > 1e-6 && Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y) > 1e-6).toBe(false);
+  });
+});
+
+test("el encargo pide solo las piezas marcadas y se copia mensaje a mensaje", async () => {
+  sessionStorage.clear();
+  const piece = (id: string, title: string) => ({ id, title, files: [{ path: `${id}.gd`, loc: 1, language: "gdscript" }] });
+  const profile = { kind: "game", name: "Rana", scenes: [], pieces: [piece("a", "Jugador"), piece("b", "Enemigos")] } as unknown as Profile;
+  const part = (n: number) => ({ title: `Parte ${n}`, text: `mensaje ${n}`, tokens: 300 });
+  const calls = server([["/projects/1/replicate", { title: "", parts: [part(1), part(2)], tokens: 600, files: 1, pieces: [], omitted: [], warnings: [] }]]);
+  const user = userEvent.setup();
+  mount(<PicksProvider project={1}><Replicate base="/projects/1" run={7} project={1} profile={profile} /></PicksProvider>);
+  await user.click((await screen.findAllByRole("button", { name: "Copiar el mensaje 1" }))[0]!);
+  expect(await navigator.clipboard.readText()).toBe("mensaje 1");
+  expect(calls.at(-1)!.body).toMatchObject({ targets: [], detail: "estructura" });
+  await user.click(screen.getByRole("button", { name: "Solo algunas piezas" }));
+  expect(screen.getByText(/Marca al menos una pieza/)).toBeTruthy();
+  await user.click(screen.getByRole("checkbox", { name: /Enemigos/ }));
+  await user.click(screen.getByRole("radio", { name: /Exacto/ }));
+  await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ targets: ["b"], detail: "exacto" }));
 });

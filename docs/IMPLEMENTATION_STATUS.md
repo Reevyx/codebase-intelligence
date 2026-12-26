@@ -6,6 +6,12 @@ Actualizado: 2026-12-26.
 
 | Función | Cómo se comprobó |
 |---|---|
+| Página web que analiza carpetas, ZIP y GitHub en la pestaña | Navegador, con tres repositorios públicos; mismas cifras que la aplicación (`web/paridad.py`) |
+| Aplicación para Windows sin instalar Python, Node ni Git | Ejecutable real, con un PATH vacío: abrir, analizar, descargar de GitHub, cerrar |
+| Encargo para una IA: todo o por piezas, tres niveles de parecido | Pruebas del servidor, de componentes y navegador. **No se ha medido lo fiel que es la réplica que hace cada IA** |
+| Proyectos de Godot, Unity y Unreal | Proyectos públicos reales de cada motor y pruebas del servidor |
+| Reconocer juegos instalados | 12 juegos reales de Steam y Epic; en uno no se identificó el motor y así se indica |
+| Piezas, vista general y mapa | Navegador |
 | Abrir carpeta | Navegador |
 | Abrir URL de Git | `pallets/click` y `expressjs/express` por la API |
 | Abrir archivo comprimido | Pruebas del servidor |
@@ -31,10 +37,12 @@ Actualizado: 2026-12-26.
 |---|---|
 | Síntesis con IA | Funciona con `qwen3.5:4b` en Ollama (ver TESTING.md). Falta probar Anthropic y los compatibles con OpenAI con un modelo real |
 | Búsqueda general en la web | Probarla con una clave de Brave |
-| Rust y C# | Resolver llamadas |
+| Rust | Resolver llamadas |
+| C#, C, C++, GDScript y Lua | Tipos deducidos y sobrecargas; hoy se unen clases por su nombre |
+| Unreal | Los Blueprints y mapas son binarios y no se leen |
 | Ejecución dinámica | Otros lenguajes. Hoy, solo Python |
-| Análisis binario | Todo |
+| Análisis binario | Todo. Los juegos compilados solo se reconocen |
 
 ## Última comprobación
 
-26 de diciembre de 2026. Servidor: 304 pruebas superadas y 1 omitida, porque exFAT no admite enlaces. De ellas, 11 usan el entorno aislado real. Interfaz: 11 de componentes y 12 en navegador. Sin errores de ruff, mypy ni TypeScript. Las 2 de rendimiento no se han repetido desde el día 25.
+26 de diciembre de 2026. Servidor: 325 pruebas superadas y 1 omitida, porque exFAT no admite enlaces. Interfaz: 13 de componentes, 13 de la aplicación en navegador y 6 de la página web. Sin errores de ruff, mypy ni TypeScript. Las 2 de rendimiento no se han repetido desde el día 25.
