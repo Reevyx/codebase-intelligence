@@ -20,6 +20,7 @@ from .manifests import ManifestData
 
 MAX_SCENE_BYTES = 25_000_000
 MAX_OBJECTS = 400  # por escena; el total siempre se cuenta
+LONG_VALUE = 1200  # un degradado o un contorno caben; una malla escrita dentro de la escena, no
 SCENE_EXT = (".unity", ".prefab", ".tscn", ".rbxlx", ".rbxmx")
 
 ASSETS: dict[str, tuple[str, ...]] = {
@@ -146,6 +147,18 @@ UNITY_CLASSES = {
 }  # fmt: skip
 UNITY_SKIP = {"4", "224", "1", "114", "29", "104", "157", "196"}
 
+# lo que hace falta para rehacer cada componente, con el valor que Unity pone si nadie lo toca
+UNITY_VALUES = {
+    "m_LocalPosition": ("posición", "(0, 0, 0)"), "m_LocalEulerAnglesHint": ("giro", "(0, 0, 0)"), "m_LocalScale": ("escala", "(1, 1, 1)"),
+    "m_AnchoredPosition": ("posición en pantalla", "(0, 0)"), "m_SizeDelta": ("tamaño", ""), "m_AnchorMin": ("ancla mínima", ""), "m_AnchorMax": ("ancla máxima", ""),
+    "m_Size": ("tamaño", ""), "m_Radius": ("radio", ""), "m_Height": ("altura", ""), "m_Center": ("centro", "(0, 0, 0)"), "m_Offset": ("desplazamiento", "(0, 0)"),
+    "m_IsTrigger": ("solo detecta", "0"), "m_Mass": ("masa", "1"), "m_GravityScale": ("gravedad", "1"), "m_LinearDrag": ("freno", "0"), "m_Drag": ("freno", "0"),
+    "m_UseGravity": ("usa gravedad", "1"), "m_IsKinematic": ("cinemático", "0"), "m_BodyType": ("tipo de cuerpo", "0"), "m_Constraints": ("ejes bloqueados", "0"),
+    "orthographic": ("ortográfica", "0"), "orthographic size": ("tamaño de vista", ""), "field of view": ("campo de visión", ""), "m_BackGroundColor": ("fondo", ""),
+    "m_Color": ("color", "(1, 1, 1, 1)"), "m_Sprite": ("imagen", ""), "m_SortingOrder": ("orden de dibujo", "0"), "m_Intensity": ("intensidad", "1"),
+    "m_Volume": ("volumen", "1"), "m_audioClip": ("sonido", ""), "Loop": ("en bucle", "0"), "m_Mesh": ("malla", ""), "m_Controller": ("animaciones", ""),
+}  # fmt: skip
+
 CODE_ENGINES: list[tuple[str, str, str, str]] = [  # ecosistema, paquete, motor, tipo
     ("npm", "phaser", "Phaser", "2D"), ("npm", "three", "Three.js", "3D"), ("npm", "@babylonjs/core", "Babylon.js", "3D"), ("npm", "babylonjs", "Babylon.js", "3D"),
     ("npm", "pixi.js", "PixiJS", "2D"), ("npm", "kaboom", "Kaboom", "2D"), ("npm", "kaplay", "KAPLAY", "2D"), ("npm", "excalibur", "Excalibur", "2D"),
@@ -156,6 +169,9 @@ CODE_ENGINES: list[tuple[str, str, str, str]] = [  # ecosistema, paquete, motor,
     ("go", "github.com/hajimehoshi/ebiten/v2", "Ebitengine", "2D"), ("maven", "com.badlogicgames.gdx:gdx", "libGDX", "2D/3D"),
 ]  # fmt: skip
 ALMOST_GAME = {"Three.js", "Babylon.js", "PixiJS", "PlayCanvas", "Matter.js"}  # también se usan fuera de los juegos
+
+
+IMAGES = (".png", ".gif")  # las que llevan sus medidas en los primeros bytes
 
 
 def asset_kind(path: str) -> str:
@@ -172,6 +188,42 @@ def _name(path: str) -> str:
 
 def _clean(value: str) -> str:
     return redact(value.strip().strip('"'))[0][:120]
+
+
+def _unity_values(body: str) -> dict[str, str]:
+    out = {}
+    for k, v in re.findall(r"^  ([\w ]+):[ \t]+(\S.*)$", body, re.M):
+        if k not in UNITY_VALUES:
+            continue
+        name, usual = UNITY_VALUES[k]
+        if g := re.search(r"guid: ([0-9a-f]{32})", v):
+            v = f"guid:{g[1]}"
+        elif v.startswith("{fileID"):
+            continue
+        elif v.startswith("{"):
+            v = "(" + ", ".join(re.sub(r"^-0$", "0", x) for x in re.findall(r"\w+: ([^,}]+)", v)) + ")"
+        if v != usual:
+            out[name] = _clean(v)
+    return out
+
+
+def _godot_props(block: str) -> dict[str, str]:
+    """Pares `clave = valor`. Un valor puede ocupar varias líneas: animaciones, curvas, textos."""
+    out: dict[str, str] = {}
+    key, value = "", ""
+    for ln in block.splitlines():
+        if not key:
+            if not (m := re.match(r"([^\s=\[\]{}\"]+) = (.*)$", ln)):
+                continue
+            key, value = m[1], m[2]
+        else:
+            value += "\n" + ln
+        bare = re.sub(r'"(?:[^"\\]|\\.)*"', "", value, flags=re.S)
+        if '"' in bare or sum(bare.count(c) for c in "([{") > sum(bare.count(c) for c in ")]}"):
+            continue
+        out[key] = re.sub(r"\n\s*", " ", value) if value[:1] != '"' else value.replace("\n", "\\n")
+        key = ""
+    return out
 
 
 class EngineReader:
@@ -193,6 +245,7 @@ class EngineReader:
         self.license: dict[str, Any] | None = None
         self.readme: dict[str, Any] | None = None
         self.company = ""
+        self.settings: list[dict[str, str]] = []  # ventana, gravedad y otros ajustes que cambian cómo se ve o se mueve
         self.errors: list[tuple[str, str]] = []
 
     # --- lectura ---
@@ -330,10 +383,15 @@ class EngineReader:
                 elif g := re.search(r"m_GameObject: \{fileID: (-?\d+)\}", b):
                     parts.append((cls, g[1], b, line))
             line += b.count("\n")
+        place = {m[1]: g[1] for b in blocks if (m := re.match(r"--- !u!(?:4|224) &(-?\d+)", b)) and (g := re.search(r"m_GameObject: \{fileID: (-?\d+)\}", b))}  # fmt: skip
         for cls, owner, body, _ in parts:
             o = objects.get(owner)
             if o is None:
                 continue
+            if cls in {"4", "224"} and (f := re.search(r"m_Father: \{fileID: (-?\d+)\}", body)) and place.get(f[1]) in objects:
+                o["inside"] = objects[place[f[1]]]["name"]
+            if cls != "114" and (known := _unity_values(body)):
+                o["values"]["" if cls in {"4", "224"} else UNITY_CLASSES.get(cls, "Otros")] = known
             if cls == "114":
                 if s := re.search(r"m_Script: \{[^}]*guid: ([0-9a-f]{32})", body):
                     o["scripts"].append(s[1])
@@ -391,10 +449,14 @@ class EngineReader:
             elif section == "application" and key == "config/features":
                 if v := re.search(r'"(\d+\.\d+)"', value):
                     self.engine = {"name": "Godot", "version": v[1], "path": path, "line": start}
+            elif section == "editor_plugins":
+                self.packages += [
+                    {"name": n, "version": "", "path": path, "line": start} for n in re.findall(r"res://(addons/[^/\"]+)", value)
+                ]
             elif section == "autoload":
                 self.autoloads.append({"name": key, "path": value.strip('"* ').removeprefix("res://"), "line": start})
             elif section == "input":
-                codes = re.findall(r'"(physical_)?keycode":(\d+)', value)
+                codes = re.findall(r'"(physical_)?(?:key|scan)code":(\d+)', value)
                 keys = [godot_key(int(c)) for _, c in codes if int(c)]
                 keys += [
                     {"1": "clic izquierdo", "2": "clic derecho", "3": "clic central"}.get(b, f"botón {b} del ratón")
@@ -404,10 +466,19 @@ class EngineReader:
                 axes = {"0": "palanca izquierda", "1": "palanca izquierda", "2": "palanca derecha", "3": "palanca derecha", "4": "gatillo izquierdo", "5": "gatillo derecho"}  # fmt: skip
                 keys += [axes.get(a, f"eje {a} del mando") for a in re.findall(r'InputEventJoypadMotion.*?"axis":(\d+)', value)]
                 self._input(key, keys, path)
+            elif section in {"display", "physics", "rendering"} and re.search(r"viewport_|window/size/(?:width|height)$|stretch|gravity|clear_color|default_texture_filter|ticks_per|snap", key):  # fmt: skip
+                self.settings.append({"name": key, "value": _clean(value)})
             elif section == "layer_names" and value.strip('" '):
                 self.layers.append(_clean(value))
         if not self.engine:
             self.engine = {"name": "Godot", "version": "3" if "config_version=4" in text else "", "path": path, "line": 1}
+        named = {s["name"] for s in self.settings}
+        for side, usual in (
+            ("width", "1024" if "config_version=4" in text else "1152"),
+            ("height", "600" if "config_version=4" in text else "648"),
+        ):
+            if not any(n.endswith(f"size/{side}") or n.endswith(f"viewport_{side}") for n in named):
+                self.settings.append({"name": f"window/size/viewport_{side}", "value": f"{usual} (el del motor: el proyecto no lo cambia)"})
 
     def _godot_scene(self, path: str, text: str) -> None:
         if uid := re.search(r'^\[gd_scene[^\]\n]*uid="(uid://\w+)"', text):
@@ -418,16 +489,52 @@ class EngineReader:
             num = re.search(r'\bid="?([\w]+)"?', m[1])
             if num:
                 refs[num[1]] = (a.get("type", ""), a.get("path", "").removeprefix("res://"))
+        inner: dict[str, tuple[str, dict[str, str]]] = {}  # recursos escritos dentro de la escena: formas, degradados, estilos
+        for m in re.finditer(r"^\[sub_resource ([^\]]*)\]\n?((?:(?!\[)[^\n]*\n?)*)", text, re.M):
+            kind, num = re.search(r'type="(\w+)"', m[1]), re.search(r'\bid="?(\w+)"?', m[1])
+            if kind and num:
+                inner[num[1]] = (kind[1], _godot_props(m[2]))
+
+        def show(value: str, depth: int = 0) -> str:
+            """Cambia las referencias internas por lo que contienen: de nada sirve un identificador."""
+
+            def swap(m: re.Match[str]) -> str:
+                if m[1] == "Ext":
+                    return f"res://{refs[m[2]][1]}" if m[2] in refs else ""
+                if m[2] not in inner:
+                    return ""
+                kind, props = inner[m[2]]
+                shown = [f"{k} = {x}" for k, v in props.items() if depth < 3 and (x := show(v, depth + 1))]
+                return f"{kind}({'; '.join(shown)})"
+
+            out = re.sub(r'(Ext|Sub)Resource\(\s*"?(\w+)"?\s*\)', swap, value)
+            out = redact(out.strip())[0]  # con sus comillas: sin ellas no se distingue un texto de un número o de un nombre
+            return out if len(out) <= LONG_VALUE else f"(demasiado largo: {len(out)} caracteres, mira el original)"
+
         objects: list[dict[str, Any]] = []
         signals: list[dict[str, str]] = []
-        for m in re.finditer(r"^\[(node|connection) ([^\n]*)\]\n?((?:(?!\[)[^\n]*\n?)*)", text, re.M):
+        for m in re.finditer(
+            r"^\[(node|connection) ([^\n]*(?:=\[\n[^\]]*\][^\n]*)?)\]\n?((?:(?!\[)[^\n]*\n?)*)", text, re.M
+        ):  # Godot 3 parte en líneas los grupos
             a = dict(re.findall(r'(\w+)="([^"]*)"', m[2]))
             if m[1] == "connection":
+                bound = re.search(r"\bbinds= ?(\[.*?\])", m[2])
+                extra = {"binds": bound[1]} if bound else {}
                 signals.append(
-                    {"from": a.get("from", ""), "signal": a.get("signal", ""), "to": a.get("to", ""), "method": a.get("method", "")}
+                    {
+                        "from": a.get("from", ""),
+                        "signal": a.get("signal", ""),
+                        "to": a.get("to", ""),
+                        "method": a.get("method", ""),
+                        **extra,
+                    }
                 )
                 continue
-            props = dict(re.findall(r"^([\w/]+) = (.+)$", m[3], re.M))
+            props = _godot_props(m[3])
+            if linked := re.search(r"\bnode_paths=(PackedStringArray\([^)]*\))", m[2]):
+                props = {"node_paths": linked[1], **props}
+            if groups := re.search(r"\bgroups=\[([^\]]*)\]", m[2]):
+                props = {"groups": f"[{re.sub(r'\s+', ' ', groups[1]).strip(' ,')}]", **props}
             inst = re.search(r'instance=ExtResource\(\s*"?(\w+)"?\s*\)', m[2])
             script = re.search(r'ExtResource\(\s*"?(\w+)"?\s*\)', props.pop("script", ""))
             objects.append(
@@ -435,7 +542,7 @@ class EngineReader:
                     "name": a.get("name", ""), "type": a.get("type", ""), "parent": a.get("parent", ""), "line": text.count("\n", 0, m.start()) + 1,
                     "parts": [], "scripts": [refs[script[1]][1]] if script and script[1] in refs else [],
                     "prefab": refs.get(inst[1], ("", ""))[1] if inst else "",
-                    "values": {"": {k: _clean(v) for k, v in list(props.items())[:25] if "Resource(" not in v and len(v) < 120}},
+                    "values": {"": {k: x for k, v in list(props.items())[:60] if (x := show(v))}},
                 }
             )  # fmt: skip
         self.scenes.append(
@@ -523,7 +630,7 @@ class EngineReader:
     def finish(
         self, files: list[FileRecord], facts: dict[str, FileFacts], manifests: ManifestData, header: Callable[[str], bytes]
     ) -> dict[str, Any]:
-        """`header` lee los primeros bytes de un archivo: solo se usa para la versión que Unity deja escrita en claro."""
+        """`header` lee los primeros bytes de un archivo: la versión que Unity deja escrita en claro y las medidas de las imágenes."""
         paths = [f.path for f in files]
         size = {f.path: f.size for f in files}
         installed = self._installed(paths, header) if not self.engine or self.engine["name"] == "RPG Maker MV/MZ" else None
@@ -557,6 +664,8 @@ class EngineReader:
                 a["bytes"] += size[p]
                 if len(a["names"]) < 60:
                     a["names"].append(p)
+                    if not installed and (wh := image_size(p, header)):
+                        a.setdefault("sizes", {})[p] = wh
         middleware = []
         for pattern, name, purpose in MIDDLEWARE:
             if hit := next((p for p in paths if re.search(pattern, p.lower())), None):
@@ -580,7 +689,8 @@ class EngineReader:
             "kind": kind, "label": label, "why": why, "engine": engine, "dimension": dimension or self._dimension(),
             "title": self.title[0] if self.title and self.title[0] else "", "company": self.company,
             "license": self.license, "readme": self.readme,
-            "scenes": self._ordered_scenes(), "inputs": [i for i in self.inputs if i["action"]][:200], "autoloads": self.autoloads, "tags": self.tags, "layers": self.layers,
+            "scenes": self._ordered_scenes(), "inputs": [i for i in self.inputs if i["action"]][:200], "autoloads": self.autoloads, "tags": self.tags, "layers": self.layers, "settings": self.settings[:40],
+            "uids": {k: v for k, v in self.guids.items() if k.startswith("uid://")},
             "packages": self.packages[:200], "resources": self.resources[:300], "assets": sorted(assets.values(), key=lambda a: -a["files"]),
             "middleware": middleware, "attached_scripts": sorted(scripts), "bytes": sum(size.values()), "errors": self.errors[:50],
         }  # fmt: skip
@@ -651,6 +761,11 @@ class EngineReader:
             for o in s["objects"]:
                 o["external_scripts"] = sum(1 for g in o["scripts"] if not path(g))  # de paquetes que no están en la carpeta
                 o["values"] = {path(k): v for k, v in o["values"].items() if v and (path(k) or not k)}
+                for v in o["values"].values():
+                    for k in [k for k, x in v.items() if x.startswith("guid:")]:
+                        v[k] = path(v[k][5:])
+                        if not v[k]:
+                            del v[k]
                 o["scripts"] = [p for g in o["scripts"] if (p := path(g))]
                 if o.get("prefab"):
                     o["prefab"] = path(o["prefab"])
@@ -789,5 +904,22 @@ KEYS = {32: "Espacio", 4194305: "Escape", 4194306: "Tab", 4194309: "Intro", 4194
         16777217: "Escape", 16777221: "Intro", 16777231: "Izquierda", 16777232: "Arriba", 16777233: "Derecha", 16777234: "Abajo", 16777237: "Mayús", 16777238: "Ctrl"}  # fmt: skip
 
 
+def image_size(path: str, header: Callable[[str], bytes]) -> str:
+    """Ancho y alto en píxeles, escritos en claro al principio de los PNG y GIF."""
+    if not path.lower().endswith(IMAGES):
+        return ""
+    try:
+        b = header(path)
+    except (OSError, KeyError):
+        return ""
+    if b[:8] == b"\x89PNG\r\n\x1a\n" and len(b) >= 24:
+        return f"{int.from_bytes(b[16:20])}×{int.from_bytes(b[20:24])}"
+    if b[:4] == b"GIF8" and len(b) >= 10:
+        return f"{int.from_bytes(b[6:8], 'little')}×{int.from_bytes(b[8:10], 'little')}"
+    return ""
+
+
 def godot_key(code: int) -> str:
+    if code >= 1 << 24:  # Godot 3 numera las teclas especiales desde otro punto, en el mismo orden
+        code += (1 << 22) - (1 << 24)
     return KEYS.get(code) or (chr(code) if 33 <= code < 127 else f"tecla {code}")

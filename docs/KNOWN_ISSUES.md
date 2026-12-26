@@ -19,8 +19,10 @@
 
 ## Encargos para una IA
 
-- No se ha medido lo fiel que es la réplica. Depende de la IA y del tamaño del proyecto.
-- Imágenes, sonidos y modelos se describen por nombre y tamaño; hay que copiarlos o crearlos aparte.
+- El encargo contiene casi todo lo de un juego pequeño de Godot, pero no se ha medido cuánto lo respeta cada IA. Con Unity y Unreal no se ha reconstruido ningún proyecto.
+- De una función de más de 40 líneas solo van los pasos que fijan valores o condiciones. Para tenerla entera, usa «Exacto».
+- Un valor de escena de más de 1.200 caracteres, como un mapa de casillas, no se copia: el encargo avisa y remite al original. Los complementos de Godot (`addons`) se nombran, pero hay que instalarlos aparte.
+- Imágenes, sonidos y modelos se describen por su nombre, y los PNG y GIF también por sus medidas; hay que copiarlos o crearlos aparte.
 - El nombre y la explicación de una pieza salen de su carpeta, su nombre y sus comentarios. Si el proyecto usa nombres poco claros, las piezas también los tendrán.
 
 ## Juegos

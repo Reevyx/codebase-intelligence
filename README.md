@@ -40,7 +40,7 @@ Que la IA consiga un resultado idéntico depende de ella y del tamaño del proye
 
 **Al abrir la aplicación por primera vez**, Windows puede avisar de que no conoce al autor, porque el programa no está firmado. Pulsa «Más información» y «Ejecutar de todas formas». Puedes comprobar la descarga con el archivo `.sha256` que la acompaña. Tus proyectos quedan en la carpeta `datos`, junto al programa. Para desinstalarla, borra la carpeta.
 
-Analizar nunca ejecuta el proyecto. Los archivos sensibles, como `.env`, no se leen, y las claves detectadas dentro del código se ocultan. Un encargo «Exacto» contiene código del proyecto: al pegarlo en una IA, se lo envías a ella. Comprueba la licencia antes de publicar una réplica.
+Analizar nunca ejecuta el proyecto. Los archivos sensibles, como `.env`, no se leen, y las claves detectadas dentro del código se ocultan. Los encargos «La estructura» y «Exacto» contienen código del proyecto: al pegarlos en una IA, se lo envías a ella. «La idea» no lleva código. Comprueba la licencia antes de publicar una réplica.
 
 ## Para quien programa
 

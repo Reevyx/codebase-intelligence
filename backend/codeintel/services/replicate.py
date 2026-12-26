@@ -8,7 +8,7 @@ quien copia el texto donde quiera.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
@@ -36,6 +36,13 @@ FENCE = {
     "rust": "rust",
 }
 OBJECT_LIMIT = 60
+STEPS = 40  # líneas por función en «estructura»; una función más larga se resume con las que fijan valores o condiciones
+NOISE = re.compile(
+    r"^(?:#|//|/\*|\*|--|\"\"\"|\'\'\'|[\])}{;,]*$|pass$|(?:print|console\.\w+|log\w*\.\w+|Debug\.Log\w*|System\.out\.print\w*)\b)"
+)
+TELLING = re.compile(
+    r"\d|[\"'`]|\b(?:if|elif|else|for|foreach|while|match|switch|case|return|raise|throw|emit\w*|await|yield)\b|[^=!<>]=[^=]"
+)
 
 
 class ReplicateBody(BaseModel):
@@ -141,7 +148,7 @@ class ReplicateService:
         out += [
             {
                 "idea": "Quiero una versión propia con las mismas funciones. Usa la descripción como guía y decide tú los detalles que falten.",
-                "estructura": "Quiero el mismo comportamiento, la misma organización y los mismos nombres públicos. Escribe tú el interior de cada función.",
+                "estructura": "Quiero el mismo comportamiento, la misma organización y los mismos nombres públicos. Bajo cada función van sus pasos: si es corta, todos; si es larga, los que fijan valores y condiciones. Respeta esos números y ese orden, y escribe tú el resto.",
                 "exacto": "Quiero una réplica fiel. Donde te doy el código original, reprodúcelo tal cual; donde no, respeta exactamente nombres, valores y firmas.",
             }[body.detail] if not installed else "Quiero el mismo tipo de juego con código, nombres, historia, arte y sonido originales. No copies recursos ni marcas del juego de referencia.",
             "",
@@ -273,15 +280,21 @@ class ReplicateService:
             if main:
                 blocks[0] = (p["title"], blocks[0][1] + "\n\n### Elementos principales\n\n" + "\n".join(main))
             return blocks
+        uids = self.pieces.profile(rid).get("uids", {})
         for f in p["files"]:
             head = f"### Archivo `{f['path']}`"
             if body.detail == "exacto":
                 text, why = self._text(project, run, f["path"])
                 if text is not None:
-                    blocks.append((p["title"], f"{head}\n\n{code(text, f['language'])}"))
+                    names = [f"`{u}` es `res://{uids[u]}`" for u in dict.fromkeys(re.findall(r"uid://\w+", text)) if u in uids]
+                    blocks.append(
+                        (p["title"], f"{head}\n\n{code(text, f['language'])}" + (f"\n\nAquí {', '.join(names)}." if names else ""))
+                    )
                     continue
                 omitted.append({"path": f["path"], "why": why})
-            blocks.append((p["title"], f"{head}\n\n{self._contract(project, run, g, f['path'], f['language'])}"))
+            contract = self._contract(project, run, g, f["path"], f["language"])
+            contract = re.sub(r"uid://\w+", lambda m: f"res://{uids[m[0]]}" if m[0] in uids else m[0], contract)
+            blocks.append((p["title"], f"{head}\n\n{contract}"))
         return blocks
 
     def _text(self, project: dict, run: dict, path: str) -> tuple[str | None, str]:
@@ -301,21 +314,32 @@ class ReplicateService:
                 return code(text, language)
             return "Sin funciones ni clases reconocidas: contiene datos, estilos o instrucciones sueltas."
         lines = text.split("\n") if text else []
-        out: list[str] = []
+        out: list[str] = [ln for ln in lines if re.match(r"(?:@tool|extends|class_name)\b", ln)] if language == "gdscript" else []
+        named = " ".join(out)
         covered = 0
         for s in symbols:
             if s["line"] <= covered:
                 continue
-            pad = "    " * s["qualname"].count(".")
+            flat = language == "gdscript" and f"class_name {s['qualname'].split('.')[0]}" in named  # ahí la clase es el archivo entero
+            pad = "    " * (s["qualname"].count(".") - (flat and "." in s["qualname"]))
             if doc := first_line(s["doc"]):
                 out.append(f"{pad}{'#' if language in {'python', 'gdscript'} else '--' if language == 'lua' else '//'} {doc}")
             # los tipos de datos se copian enteros: su forma es el contrato
-            shape = s["kind"] in {"interface", "type", "enum"} or (s["kind"] == "variable" and s["end_line"] - s["line"] < 12)
+            shape = s["kind"] in {"interface", "type", "enum", "variable"}
             if shape and lines and s["end_line"] - s["line"] < 60:
                 out += [pad + ln.strip() if s["parent"] else ln for ln in lines[s["line"] - 1 : s["end_line"]]]
                 covered = s["end_line"]
             else:
-                out.append(pad + (s["signature"] or s["qualname"]))
+                if not (language == "gdscript" and s["kind"] == "class" and not s["parent"] and flat):
+                    cut = (
+                        f" … ({s['end_line'] - s['line'] + 1} líneas de datos, mira el original)"
+                        if shape and s["end_line"] - s["line"] >= 60
+                        else ""
+                    )
+                    out.append(pad + (s["signature"] or s["qualname"]) + cut)
+                if lines and s["kind"] in {"function", "method"}:
+                    inner = [(x["line"], x["end_line"]) for x in symbols if s["line"] < x["line"] and x["end_line"] <= s["end_line"]]
+                    out += [f"{pad}    {ln}" for ln in steps(lines, s["line"], s["end_line"], inner)]
         return code("\n".join(out), language)
 
     @staticmethod
@@ -345,7 +369,7 @@ class ReplicateService:
 
     def _game(self, profile: dict, scenes: list[dict], whole: bool, detail: str) -> list[tuple[str, str]]:
         blocks: list[tuple[str, str]] = []
-        if whole and (profile["inputs"] or profile["layers"] or profile["tags"] or profile["autoloads"]):
+        if whole and (profile["inputs"] or profile["layers"] or profile["tags"] or profile["autoloads"] or profile.get("settings")):
             out = ["## Ajustes del juego", ""]
             out += (
                 ["### Controles", ""]
@@ -354,6 +378,7 @@ class ReplicateService:
                 if profile["inputs"]
                 else []
             )
+            out += [f"- `{x['name']}`: {x['value']}" for x in profile.get("settings", [])]
             out += [f"- Etiquetas: {', '.join(profile['tags'][:60])}"] if profile["tags"] else []
             out += [f"- Capas: {', '.join(profile['layers'][:40])}"] if profile["layers"] else []
             out += [f"- Script global `{a['name']}`: `{a['path']}`" for a in profile["autoloads"]]
@@ -381,21 +406,31 @@ class ReplicateService:
             "",
         ]
         shown = s["objects"][: OBJECT_LIMIT if detail != "idea" else 15]
+        repeated = Counter(v for o in shown for vs in o["values"].values() for v in vs.values() if len(v) > 60)
+        shared = {v: f"«{chr(65 + i)}»" for i, v in enumerate([v for v, n in repeated.items() if n > 1][:26])} if detail != "idea" else {}
+        if shared:
+            out += ["Valores que se repiten:", ""] + [f"- {k} = {v}" for v, k in shared.items()] + [""]
         for o in shown:
             what = [o["type"]] if o.get("type") else []
             what += list(dict.fromkeys(o["parts"]))
             line = f"- **{o['name'] or 'sin nombre'}**" + (f" ({', '.join(what)})" if what else "")
-            line += f", dentro de `{o['parent']}`" if o.get("parent") and o["parent"] != "." else ""
+            inside = o.get("inside") or o.get("parent")
+            line += f", dentro de `{inside}`" if inside and inside != "." else ""
             line += f", copia de `{o['prefab']}`" if o.get("prefab") else ""
             line += f", etiqueta {o['tag']}" if o.get("tag") else ""
-            line += f". Lleva {', '.join(f'`{PurePosixPath(p).name}`' for p in o['scripts'])}" if o["scripts"] else ""
-            values = [f"{k} = {v}" for v_ in o["values"].values() for k, v in v_.items()]
-            line += f". Valores: {'; '.join(values[:25])}" if values and detail != "idea" else ""
+            line += f". Lleva {', '.join(f'`{p}`' for p in o['scripts'])}" if o["scripts"] else ""
+            values = [
+                f"{PurePosixPath(who).stem + ': ' if who and i == 0 else ''}{k} = {shared.get(v, v)}" for who, vs in o["values"].items() for i, (k, v) in enumerate(vs.items())
+            ]  # fmt: skip
+            line += f". Valores: {'; '.join(values[:60])}" if values and detail != "idea" else ""
             out.append(line)
         if s["total"] > len(shown):
             out.append(f"- … y {s['total'] - len(shown)} objetos más, sin detallar.")
         if s.get("signals") and detail != "idea":
-            out += ["", "Señales conectadas:"] + [f"- `{x['from']}`.{x['signal']} → `{x['to']}`.{x['method']}()" for x in s["signals"][:40]]
+            out += ["", "Señales conectadas:"] + [
+                f"- `{x['from']}`.{x['signal']} → `{x['to']}`.{x['method']}()" + (f" con {x['binds']}" if x.get("binds") else "")
+                for x in s["signals"][:40]
+            ]
         return "\n".join(out)
 
     @staticmethod
@@ -403,8 +438,9 @@ class ReplicateService:
         out = ["## Recursos que hacen falta", "", "Crea versiones propias o pídeme los archivos. No los puedes ver.", ""]
         for a in profile["assets"]:
             if a["kind"] != "Paquetes cerrados":
-                names = ", ".join(PurePosixPath(n).name for n in a["names"][:25])
-                out.append(f"- **{a['kind']}** ({a['files']}): {names}" + (" …" if a["files"] > 25 else ""))
+                sizes = a.get("sizes", {})
+                names = ", ".join(PurePosixPath(n).name + (f" ({sizes[n]} px)" if n in sizes else "") for n in a["names"][:60])
+                out.append(f"- **{a['kind']}** ({a['files']}): {names}" + (" …" if a["files"] > 60 else ""))
         return "\n".join(out)
 
     def _installed(self, profile: dict) -> str:
@@ -472,6 +508,8 @@ class ReplicateService:
             out.append("No se encontró licencia. Si el proyecto no es tuyo, pide permiso antes de publicar una réplica.")
         elif body.detail != "idea" and lic:
             out.append(f"Licencia {lic['name']}: si publicas la réplica, cumple sus condiciones.")
+        if profile["kind"] != "installed" and body.detail != "idea":
+            out.append("Este texto lleva código del proyecto. Al pegarlo en una IA, se lo envías a ella.")
         if omitted:
             out.append(f"{len(omitted)} archivos van solo con su estructura, porque no se pudo incluir su código.")
         return out
@@ -516,6 +554,38 @@ class ReplicateService:
             )
             out.append({"title": label, "text": text, "tokens": tokens(text)})
         return out
+
+
+def steps(lines: list[str], start: int, end: int, inner: list[tuple[int, int]]) -> list[str]:
+    """Lo que hace una función, en sus propias palabras y en orden, sin comentarios ni avisos de depuración."""
+    first, depth = start - 1, 0
+    while first < min(end, len(lines)):  # la firma puede ocupar varias líneas
+        ln = lines[first]
+        depth += sum(ln.count(c) for c in "([") - sum(ln.count(c) for c in ")]")
+        first += 1
+        if depth <= 0 and re.search(r"(?::|\{|=>|=|\))\s*(?:#.*|//.*)?$", ln):
+            break
+    body = [
+        (i, ln.strip()) for i, ln in enumerate(lines[first:end], first + 1) if ln.strip() and not NOISE.match(ln.strip()) and not any(a <= i <= b for a, b in inner)
+    ]  # fmt: skip
+    blocks = bool(re.search(r":\s*(?:#.*)?$", lines[first - 1])) if first else False  # Python y GDScript: un bloque no puede quedar vacío
+    if not body:
+        return ["pass"] if blocks else []
+    dents = [len(lines[i - 1]) - len(lines[i - 1].lstrip()) for i, _ in body]
+    base, unit = min(dents), 1 if any(lines[i - 1].startswith("\t") for i, _ in body) else 4
+    shown = [(ln, d) for (_, ln), d in zip(body, dents, strict=True)]
+    if blocks:
+        full: list[tuple[str, int]] = []
+        for i, (ln, d) in enumerate(shown):
+            full.append((ln, d))
+            if re.search(r":\s*(?:#.*)?$", ln) and (i + 1 == len(shown) or shown[i + 1][1] <= d):
+                full.append(("pass", d + unit))
+        shown = full
+    total = len(shown)
+    if total > STEPS:
+        shown = [x for x in shown if TELLING.search(x[0])]
+    out = [f"{'    ' * ((d - base) // unit)}{ln[:160]}" for ln, d in shown[:STEPS]]
+    return [*out, f"… y {total - len(out)} pasos más"] if total > len(out) else out
 
 
 def split(text: str, budget: int) -> list[str]:

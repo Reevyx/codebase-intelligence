@@ -32,3 +32,4 @@
 | 28 | De un juego comercial instalado solo se leen nombres, tamaños y archivos de texto | Desempaquetar o descompilar eludiría sus protecciones y su licencia | No hay réplica exacta: el encargo pide un juego propio |
 | 29 | Los encargos se redactan sin IA, con datos leídos del proyecto | Son repetibles, no inventan y no envían nada | El texto es más rígido |
 | 30 | El encargo se parte en mensajes y solo el último pide empezar | Muchas IA recortan mensajes largos sin avisar | Hay que pegar varios en proyectos grandes |
+| 31 | «Estructura» incluye los pasos de cada función | Sin ellos, la réplica inventaba velocidades, reglas y direcciones | El encargo es más largo y se parece más al código original |

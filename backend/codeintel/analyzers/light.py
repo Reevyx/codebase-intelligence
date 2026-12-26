@@ -400,6 +400,10 @@ class Cpp(_Walker):
                     self.ref(f"{owner[-1]}.{name}", n, True)
 
 
+# Godot 3 escribe `onready var` y `export var` como palabras propias, no como anotaciones.
+GD_VARS = {"variable_statement", "const_statement", "export_variable_statement", "onready_variable_statement"}
+
+
 class GDScript(_Walker):
     def visit(self, n: Node) -> None:
         for c in n.named_children:
@@ -422,11 +426,7 @@ class GDScript(_Walker):
             self.owner = self.scope = s.qualname
         elif bases:
             self.ref(bases[0], base or root)
-        self.fields[self.owner] = {
-            txt(c.child_by_field_name("name")): self.guess(c)
-            for c in root.named_children
-            if c.type in {"variable_statement", "const_statement", "export_variable_statement"}
-        }
+        self.fields[self.owner] = {txt(c.child_by_field_name("name")): self.guess(c) for c in root.named_children if c.type in GD_VARS}
         self.visit(root)
 
     @staticmethod
@@ -463,7 +463,7 @@ class GDScript(_Walker):
                 bases=[txt(i) for i in _ids(n.child_by_field_name("extends"))][:1],
             )
             self.in_class(s.qualname, n.child_by_field_name("body"), self.visit)
-        elif t in {"variable_statement", "const_statement", "export_variable_statement"}:
+        elif t in GD_VARS:
             name = txt(n.child_by_field_name("name"))
             self.types(n.child_by_field_name("type"))
             if self.scope == self.owner:
@@ -580,7 +580,7 @@ def blank_macros(text: str) -> str:
 class LightAnalyzer:
     info = AnalyzerInfo(
         name="tree-sitter-ligero",
-        version="1",
+        version="2",
         languages=tuple(WALKERS),
         support="light",
         requires=("tree-sitter-c-sharp", "tree-sitter-cpp", "tree-sitter-gdscript", "tree-sitter-lua"),

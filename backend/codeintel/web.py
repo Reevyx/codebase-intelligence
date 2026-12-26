@@ -20,7 +20,7 @@ from .api.app import Services, create_app
 from .config import Settings
 from .ingestion import git
 from .ingestion.classify import category_of, language_of
-from .ingestion.engines import INSTALLED
+from .ingestion.engines import IMAGES, INSTALLED
 from .ingestion.sources import Entry, LocalSource
 from .services import execution
 from .services.indexer import Indexer, too_big
@@ -127,10 +127,11 @@ class Engine:
             read.append(e.path)
         unity = [re.compile(p, re.I) for engine, p, _ in INSTALLED if engine == "Unity"]
         heads = [p for p in sizes if any(rx.search(p.lower()) for rx in unity)][:20]
+        heads += [e.path for e in BrowserSource(root).entries() if not e.skip and e.path.lower().endswith(IMAGES)][:60]  # sus medidas
         return json.dumps({"root": str(root), "read": read, "heads": heads, "bytes": total, "dropped": dropped})
 
     def head(self, root: str, path: str, data: bytes) -> None:
-        BrowserSource.heads.setdefault(root, {})[path] = data
+        BrowserSource.heads.setdefault(root, {})[path] = bytes(data)
 
     def add(
         self, root: str, name: str, origin: str = "local", commit: str = "", subject: str = "", date: str = "", branch: str = ""

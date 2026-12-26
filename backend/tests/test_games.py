@@ -7,7 +7,7 @@ import pytest
 
 from codeintel.analyzers import default_registry
 from codeintel.ingestion import installed
-from codeintel.services.replicate import ReplicateBody, code, split, tokens
+from codeintel.services.replicate import ReplicateBody, code, split, steps, tokens
 
 UNITY_SCENE = """%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
@@ -218,3 +218,94 @@ def test_profile_and_replicate_endpoints(client, shop):
     out = client.post(f"/api/projects/{pid}/replicate", json={"targets": [q["pieces"][0]["id"]], "detail": "idea"}).json()
     assert out["parts"][0]["text"].startswith("# Encargo")
     assert client.post(f"/api/projects/{pid}/replicate", json={"detail": "otro"}).status_code == 422
+
+
+def contract(services, p, r, **kw):
+    return "\n".join(x["text"] for x in services.replicate.build(p, r, ReplicateBody(**kw))["parts"])
+
+
+def test_godot_replica_has_the_values_that_cannot_be_guessed(services, analyze, tmp_path):
+    """Al rehacer un juego real a ciegas, fallaron justo las medidas, las reglas y los archivos que el encargo callaba."""
+    colors = ", ".join(["0.123456"] * 40)
+    files = {
+        **GODOT,
+        "bala.tscn": '[gd_scene format=3 uid="uid://bala1"]\n[node name="Bala" type="Area2D"]\n',
+        "zona.tscn": '[gd_scene format=3]\n[ext_resource type="PackedScene" uid="uid://bala1" path="res://bala.tscn" id="2_x"]\n'
+        '[sub_resource type="RectangleShape2D" id="Rect_a"]\nsize = Vector2(64, 16)\n\n'
+        f'[sub_resource type="Gradient" id="Grad_a"]\ncolors = PackedColorArray({colors})\n\n'
+        '[sub_resource type="GradientTexture2D" id="Tex_a"]\ngradient = SubResource("Grad_a")\nwidth = 32\n\n'
+        '[node name="Zona" type="Node2D"]\nmolde = ExtResource("2_x")\n'
+        '[node name="Forma" type="CollisionShape2D" parent="."]\nshape = SubResource("Rect_a")\n'
+        '[node name="A" type="Sprite2D" parent="."]\ntexture = SubResource("Tex_a")\n[node name="B" type="Sprite2D" parent="."]\ntexture = SubResource("Tex_a")\n'
+        '[node name="T" type="Label" parent="."]\ntext = "  Puntos:"\n[node name="M" type="Node2D" parent="."]\n'
+        f'malla = PackedByteArray({"7, " * 900}7)\n',
+        "jugador/player.gd": 'class_name Player\nextends CharacterBody2D\nconst BALA = preload("uid://bala1")\n'
+        "func rebote(x):\n\t# comentario\n\tprint(x)\n\tif x > 3:\n\t\tvelocity.x = clamp(x * 20, -200, 200)\n",
+    }  # fmt: skip
+    p, r = analyze(tmp_path / "salto", files)[1:]
+    text = contract(services, p, r)
+    assert "shape = RectangleShape2D(size = Vector2(64, 16))" in text and "molde = res://bala.tscn" in text
+    assert text.count(colors) == 1 and "texture = «A»" in text, "lo repetido se escribe una vez"
+    assert 'text = "  Puntos:"' in text and "demasiado largo: " in text and "`window/size/viewport_width`: 1152" in text
+    assert "extends CharacterBody2D" in text and text.count("class_name Player") == 1
+    assert 'preload("res://bala.tscn")' in text and "uid://" not in text
+    assert "    if x > 3:\n        velocity.x = clamp(x * 20, -200, 200)" in text and "print(x)" not in text
+    assert "`uid://bala1` es `res://bala.tscn`" in contract(services, p, r, detail="exacto")
+    assert "clamp(" not in contract(services, p, r, detail="idea")
+    warned = [any("lleva código" in w for w in services.replicate.build(p, r, ReplicateBody(detail=d))["warnings"]) for d in ("idea", "estructura", "exacto")]  # fmt: skip
+    assert warned == [False, True, True], "quien lo pega debe saber que envía código"
+
+
+def test_unity_replica_has_positions_and_sizes(services, analyze, tmp_path):
+    scene = UNITY_SCENE + (
+        "--- !u!1 &20\nGameObject:\n  m_Component:\n  - component: {fileID: 21}\n  m_Name: Espada\n"
+        "--- !u!4 &21\nTransform:\n  m_GameObject: {fileID: 20}\n  m_LocalPosition: {x: 0.5, y: -0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 11}\n"
+        "--- !u!61 &22\nBoxCollider2D:\n  m_GameObject: {fileID: 20}\n  m_IsTrigger: 1\n  m_Size: {x: 2, y: 0.25}\n"
+    )
+    p, r = analyze(tmp_path / "juego", {**UNITY, "Assets/Nivel1.unity": scene})[1:]
+    text = contract(services, p, r)
+    assert "posición = (1, 2, 3)" in text and "Física 2D: gravedad = 3" in text and "Player: velocidad = 7.5" in text
+    sword = next(ln for ln in text.splitlines() if ln.startswith("- **Espada**"))
+    assert (
+        "dentro de `Heroe`" in sword and "posición = (0.5, 0, 0)" in sword and "tamaño = (2, 0.25)" in sword and "solo detecta = 1" in sword
+    )
+    assert "escala" not in sword, "lo que Unity pone por defecto no se repite"
+
+
+def test_steps_of_long_functions_keep_what_decides():
+    lines = ["def f(", "    a,", "):", *(f"    paso_{chr(97 + i % 26)}()" for i in range(50)), "    if a > 7:", "        return a * 1.5"]
+    assert (
+        steps(lines, 1, len(lines), [])[:2] == ["if a > 7:", "    return a * 1.5"] and "50 pasos más" in steps(lines, 1, len(lines), [])[-1]
+    )
+    assert steps(["int f(int a) {", "  // nada", "  return a + 2;", "}"], 1, 4, []) == ["return a + 2;"]
+    assert steps(["def g():", "    x = 1", "    def h():", "        y = 2", "    return x"], 1, 5, [(3, 4)]) == ["x = 1", "return x"]
+
+
+def test_nothing_of_a_godot_scene_is_lost_on_the_way(services, analyze, tmp_path):
+    """Lo que se perdió al rehacer juegos de otros autores: cabeceras y valores en varias líneas, comillas, Godot 3."""
+    png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + (34).to_bytes(4) + (24).to_bytes(4) + b"\x08\x06\0\0\0"
+    data = ",\n".join(f'\t"frase {i}"' for i in range(30))
+    files = {
+        "project.godot": 'config_version=4\n[application]\nconfig/name="Viejo"\nrun/main_scene="res://m.tscn"\n[display]\nwindow/size/width=450\n'
+        '[editor_plugins]\nenabled=PoolStringArray( "res://addons/estados/plugin.cfg" )\n[input]\n'
+        'subir={\n"deadzone": 0.5,\n"events": [ Object(InputEventKey,"scancode":87,"physical_scancode":0), Object(InputEventKey,"scancode":16777232) ]\n}\n',
+        "m.tscn": '[gd_scene load_steps=2 format=2]\n[ext_resource path="res://cosas/m.gd" type="Script" id=1]\n'
+        '[node name="Meteoro" type="Area2D" groups=[\n"enemigos",\n"rompible",\n]]\nscript = ExtResource( 1 )\nmodo = &"Recto"\npuntos = {\n"a": 1,\n"b": [ 2,\n3 ]\n}\n'
+        '[node name="Texto" type="Label" parent="." node_paths=PackedStringArray("nave")]\ntext = "007"\n'
+        '[connection signal="pulsa" from="Texto" to="." method="_va" binds= [ 3 ]]\n',
+        "cosas/m.gd": f"extends Area2D\nexport var fuerza := 4\nonready var texto := $Texto\nvar frases = [\n{data}\n]\n"
+        "func _va(n):\n\tif n > 2:\n\t\tprint(n)\n\ttexto.hide()\nfunc nada():\n\tpass\n",
+    }  # fmt: skip
+    root = tmp_path / "viejo"
+    root.mkdir()
+    (root / "ave.png").write_bytes(png)
+    text = contract(services, *analyze(root, files)[1:])
+    meteor = next(ln for ln in text.splitlines() if ln.startswith("- **Meteoro**"))
+    assert 'groups = ["enemigos", "rompible"]' in meteor and 'modo = &"Recto"' in meteor and "Lleva `cosas/m.gd`" in meteor
+    assert 'puntos = { "a": 1, "b": [ 2, 3 ] }' in meteor
+    assert 'text = "007"' in text and 'node_paths = PackedStringArray("nave")' in text and "_va() con [ 3 ]" in text
+    assert (
+        "**subir**: W, Arriba" in text and "`window/size/width`: 450" in text and "viewport_width" not in text and "addons/estados" in text
+    )
+    assert "onready var texto := $Texto" in text and "frase 29" in text and "ave.png (34×24 px)" in text
+    assert "    if n > 2:\n        pass\n    texto.hide()" in text and "nada()" in text.split("texto.hide()")[1].split("pass")[0]

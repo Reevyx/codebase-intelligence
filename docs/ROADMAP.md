@@ -11,11 +11,11 @@
 | M6 | Ejecución dinámica aislada | Hecho para Python con pytest; otros lenguajes, sin empezar |
 | M7 | Más lenguajes y binarios | Parcial: Go y Java completos; C#, C, C++, GDScript y Lua básicos; Rust solo sintaxis; binarios sin empezar |
 | M8 | Endurecimiento y publicación | Página web y aplicación publicadas; falta firmar el ejecutable |
-| M9 | Juegos, piezas y encargos para una IA | Hecho; falta medir lo fieles que salen las réplicas |
+| M9 | Juegos, piezas y encargos para una IA | Hecho; medido con seis juegos de Godot. Falta con varias IA y con Unity |
 
 ## Orden propuesto
 
-1. Medir réplicas: dar un encargo a una IA, construir el resultado y compararlo con el original.
+1. Medir réplicas con IA distintas y con un proyecto de Unity.
 2. Tipo de los elementos de una colección en Python.
 3. Tipos deducidos en C# y GDScript; llamadas en Rust.
 4. Ejecución aislada de pruebas de JavaScript y TypeScript.

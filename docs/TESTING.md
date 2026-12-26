@@ -120,6 +120,47 @@ El fallo de `flask` se debe a que el entorno no copia `tests/test_apps/.env`.
 
 De lo visto solo al ejecutar, la mayor parte es dinámica por naturaleza: funciones devueltas por otra (1.081 y 950), propiedades y llamadas implícitas.
 
+## Réplicas a partir del encargo
+
+Medido el 2026-12-26 con seis juegos públicos de Godot de cinco autores. Se genera el encargo en el nivel «Estructura», se construye el proyecto usando **solo ese texto** y se compara línea a línea con el original.
+
+| Juego | Escenas | Código |
+|---|---|---|
+| `ArmanKianian/Godot_Asteroids` | 291 de 291 | 183 de 184 |
+| `ArmanKianian/Godot_Breakout` | 182 de 182 | 89 de 89 |
+| Juego de CodeNMore (Godot 3) | 271 de 272 | 302 de 302 |
+| Juego de naves de twidds | 180 de 180 | 236 de 239 |
+| Flappy Bird de JustNumie | 100 de 102 | 74 de 74 |
+| Flappy Bird de ImTobes | 281 de 289 | 179 de 182 |
+| **Total** | **1.305 de 1.316** | **1.063 de 1.070** |
+
+De las líneas que faltan, unas son formas y estilos idénticos que el constructor une en uno, y otra es la misma lista de grupos escrita sin la última coma. En el código faltan avisos `print`, que se omiten a propósito, y una anotación del editor.
+
+Tres réplicas se ejecutaron en Godot 4.8 sin ventana, con imágenes y sonidos de relleno, y un guion que juega solo:
+
+| Réplica | Qué ocurrió |
+|---|---|
+| Asteroids | Puntos, vidas, oleadas, partida nueva y mejor marca funcionan durante 3 minutos de juego |
+| Flappy Bird de JustNumie | El piloto pasa 9 tubos y choca; sin aletear se pierde a los 0,8 segundos |
+| Naves de twidds | 4 asteroides destruidos, 200 puntos; la nave acelera |
+
+**De dónde se partía.** La primera réplica, Breakout, se escribió a mano con el encargo de la versión 0.2.0. Arrancaba, pero coincidían 71 de 89 valores de escena y 7 de 19 números del código: faltaban las medidas, el tamaño de la ventana y lo que hace cada función.
+
+**Lo que esta prueba no demuestra:**
+
+- Mide si el encargo contiene la información, no si una IA concreta la obedece. Las seis réplicas de la tabla las construyó un programa, `construir.py`, que copia lo que dice el texto. No se ha probado con ChatGPT, Gemini ni otras.
+- Los fallos encontrados en los seis juegos se corrigieron y se volvió a medir con los mismos. No es una cifra a ciegas.
+- Son juegos pequeños, con funciones de menos de 40 líneas casi siempre. De las más largas el encargo solo incluye los pasos que fijan valores o condiciones.
+- Unity y Unreal no se han reconstruido: solo se comprobó el texto que se genera.
+
+```powershell
+python benchmarks\replicas\construir.py ENCARGO.md CARPETA_NUEVA
+python benchmarks\replicas\lineas.py ORIGINAL CARPETA_NUEVA -v
+python benchmarks\replicas\rellenos.py CARPETA_NUEVA ENCARGO.md
+```
+
+`lineas.py` compara el texto sin usar el lector de la aplicación, para ver también lo que ese lector se calla.
+
 ## Rendimiento
 
 Medido el 2026-12-25 con `test_perf.py`: Windows 11, 12 hilos, 15 GB de RAM, índice en disco USB exFAT.

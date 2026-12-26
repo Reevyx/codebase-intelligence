@@ -22,7 +22,7 @@ El contenido de un repositorio y el de una página web se tratan siempre como da
 - **Todo se sirve desde la propia página**, con cada descarga del motor fijada por su sha256 al compilar.
 - **La aplicación no está firmada.** Junto a la descarga hay un `.sha256` para comprobarla.
 - **Los juegos instalados son de solo lectura.** No se desempaqueta, descifra ni descompila nada.
-- **Un encargo es texto que tú pegas en una IA.** El nivel «Exacto» incluye código. Los secretos detectados ya van ocultos, pero revisa el texto si el proyecto es privado.
+- **Un encargo es texto que tú pegas en una IA.** «La estructura» incluye los pasos de cada función y «Exacto», los archivos completos: ambos llevan código del proyecto. Los secretos detectados ya van ocultos, pero revisa el texto si el proyecto es privado.
 
 ## Ejecución aislada
 

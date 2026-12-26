@@ -81,7 +81,7 @@ class PieceService:
 
     def profile(self, rid: int) -> dict[str, Any]:
         rows = self.store.records(rid, "profile")
-        return rows[0] if rows else {"kind": "project", "label": "Proyecto de código", "scenes": [], "assets": [], "inputs": [], "middleware": [], "packages": [], "resources": [], "why": [], "autoloads": [], "tags": [], "layers": [], "old": True}  # fmt: skip
+        return rows[0] if rows else {"kind": "project", "label": "Proyecto de código", "scenes": [], "assets": [], "inputs": [], "middleware": [], "packages": [], "resources": [], "why": [], "autoloads": [], "tags": [], "layers": [], "settings": [], "old": True}  # fmt: skip
 
     def pieces(self, rid: int) -> list[dict[str, Any]]:
         g = self.graphs.get(rid)

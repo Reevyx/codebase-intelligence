@@ -110,16 +110,16 @@ export async function fromGitHub(url: string, tell: Tell): Promise<Bundle> {
   const c = await get(`commits/${branch ? branch.split("/").map(encodeURIComponent).join("/") : "HEAD"}`) as { sha: string; commit: { message: string; author: { date: string } } };
   const t = await get(`git/trees/${c.sha}?recursive=1`) as { truncated: boolean; tree: { path: string; mode: string; type: string; size?: number }[] };
   const listing = t.tree.filter((x) => x.type === "blob" && x.mode !== "120000").map((x): [string, number] => [x.path, x.size ?? 0]);
-  const raw = async (path: string) => {
+  const raw = async (path: string, headers?: Record<string, string>) => {
     const at = `https://raw.githubusercontent.com/${owner}/${repo}/${c.sha}/${path.split("/").map(encodeURIComponent).join("/")}`;
     for (let n = 0; ; n++) {
-      const r = await fetch(at).catch(() => null);
+      const r = await fetch(at, { headers }).catch(() => null);
       if (r?.ok) return r.arrayBuffer();
       if (n === 2) throw new Error(`No se pudo descargar ${path}.`);
       await new Promise((ok) => setTimeout(ok, 600 * (n + 1)));
     }
   };
-  return { name: repo!, origin: `https://github.com/${owner}/${repo}`, listing, ignores: {}, read: raw, head: raw,
+  return { name: repo!, origin: `https://github.com/${owner}/${repo}`, listing, ignores: {}, read: (p) => raw(p), head: (p) => raw(p, { Range: "bytes=0-4095" }),
     commit: { sha: c.sha, subject: c.commit.message.split("\n")[0]!, date: c.commit.author.date, branch: branch ?? "" },
     note: t.truncated ? "GitHub entregó solo una parte de la lista de archivos porque el proyecto es enorme. Para verlo entero, usa la aplicación." : undefined };
 }
@@ -141,7 +141,10 @@ export async function load(b: Bundle, tell: Tell): Promise<{ id: number; note: s
     if (batch.length >= 100) await flush();
   });
   await flush();
-  for (const p of plan.heads) { const d = await b.head(p); await call("head", [plan.root, p, d], [d]); }
+  await pool(plan.heads, 8, async (p) => {
+    const d = await b.head(p).catch(() => null);  // sin la cabecera solo falta un detalle: el proyecto se abre igual
+    if (d) await call("head", [plan.root, p, d], [d]);
+  });
   const c = b.commit;
   const id = await call<number>("add", [plan.root, b.name, b.origin, c?.sha ?? "", c?.subject ?? "", c?.date ?? "", c?.branch ?? ""]);
   return { id, note: [b.note, lost && `${lost} archivos no se pudieron leer y constan vacíos.`, plan.dropped && `${plan.dropped} archivos no caben en la memoria del navegador y solo constan por su nombre.`].filter(Boolean).join(" ") };

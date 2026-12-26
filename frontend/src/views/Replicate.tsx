@@ -9,8 +9,8 @@ type Detail = "idea" | "estructura" | "exacto";
 type Size = "corto" | "normal" | "largo";
 const LEVELS: [Detail, string, string][] = [
   ["idea", "La idea", "Hace lo mismo, con el código que la IA prefiera"],
-  ["estructura", "La estructura", "Mismos archivos, nombres y comportamiento"],
-  ["exacto", "Exacto", "Incluye el código original para copiarlo igual"],
+  ["estructura", "La estructura", "Mismos archivos y nombres, con los pasos de cada función"],
+  ["exacto", "Exacto", "Incluye los archivos de código completos"],
 ];
 const STACKS = ["Godot 4 con GDScript", "Unity con C#", "Unreal Engine con C++", "Python con Pygame", "Página web con TypeScript", "React y Node", "Python con FastAPI"];
 
