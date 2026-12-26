@@ -1,0 +1,5 @@
+fastapi==0.110.0
+sqlalchemy>=2.0
+PyYAML==5.3.1
+leftpad-py==1.0
+internal-lib @ file:///opt/internal

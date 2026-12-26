@@ -1,0 +1,40 @@
+# Estado de la implementación
+
+Actualizado: 2026-12-26.
+
+## Funciona y está comprobado
+
+| Función | Cómo se comprobó |
+|---|---|
+| Abrir carpeta | Navegador |
+| Abrir URL de Git | `pallets/click` y `expressjs/express` por la API |
+| Abrir archivo comprimido | Pruebas del servidor |
+| Análisis con progreso, cancelación y reutilización de lo no cambiado | Pruebas del servidor y benchmark |
+| Resumen, informe y exportación a Markdown | Navegador |
+| Explorador, visor con líneas y citas que abren el código | Navegador |
+| Búsqueda de símbolos, archivos y texto | Navegador |
+| Arquitectura, grafo, llamadas e impacto | Navegador y repositorio anotado a mano |
+| Rutas HTTP, con prefijos entre archivos, y su recorrido | Navegador y pruebas del servidor |
+| Llamadas en Python, JavaScript, TypeScript, Go y Java | 600 llamadas de seis repositorios anotadas a mano (TESTING.md) |
+| Dependencias de `pom.xml`, Gradle y `go.mod`; rutas de Spring y de seis routers de Go | Pruebas del servidor, solo con ejemplos pequeños |
+| Abrir con doble clic | Los dos `.cmd`, ejecutados |
+| Diagnósticos, ciclos, dependencias, entorno y pruebas relacionadas | Navegador |
+| Preguntas en español con citas e historial | Navegador y pruebas del servidor |
+| Investigación de paquetes en internet | Prueba real contra PyPI y OSV |
+| Comparar versiones | Navegador |
+| Ejecución aislada de pruebas de Python, cobertura y contraste con el análisis | Código hostil en el entorno real, y las pruebas de `click` y `flask` |
+| Exclusiones, historial de análisis y quitar proyecto | Navegador |
+
+## Incompleto
+
+| Función | Qué falta |
+|---|---|
+| Síntesis con IA | Funciona con `qwen3.5:4b` en Ollama (ver TESTING.md). Falta probar Anthropic y los compatibles con OpenAI con un modelo real |
+| Búsqueda general en la web | Probarla con una clave de Brave |
+| Rust y C# | Resolver llamadas |
+| Ejecución dinámica | Otros lenguajes. Hoy, solo Python |
+| Análisis binario | Todo |
+
+## Última comprobación
+
+26 de diciembre de 2026. Servidor: 304 pruebas superadas y 1 omitida, porque exFAT no admite enlaces. De ellas, 11 usan el entorno aislado real. Interfaz: 11 de componentes y 12 en navegador. Sin errores de ruff, mypy ni TypeScript. Las 2 de rendimiento no se han repetido desde el día 25.

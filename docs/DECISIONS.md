@@ -1,0 +1,29 @@
+# Decisiones
+
+| # | Decisión | Motivo | Coste aceptado |
+|---|---|---|---|
+| 1 | Hechos por archivo y enlace global posterior | Caché sencilla y correcta | El enlace se repite entero en cada análisis |
+| 2 | `ast` para Python y tree-sitter para el resto | `ast` es exacto; tree-sitter tolera errores de sintaxis | No hay tipos de TypeScript |
+| 3 | Guardar cada llamada sin resolver con su motivo | No inventar | Los porcentajes parecen más bajos que en otras herramientas |
+| 4 | SQLite detrás de `Store`, grafo en memoria | Sin servicios que instalar | Repositorios enormes ocupan memoria |
+| 5 | Ocultar secretos antes de guardar, conservando las líneas | Ni el índice ni la IA los ven | Algún falso positivo queda oculto |
+| 6 | Respuestas deterministas y síntesis con IA aparte | Funciona sin IA y se puede comprobar | Preguntas muy libres reciben respuestas más rígidas |
+| 7 | Permiso por envío para proveedores externos | El código puede ser privado | Un clic más |
+| 8 | CodeMirror en lugar de Monaco | Pesa menos y basta para leer | No hay autocompletado, que no se necesita |
+| 9 | Certificados del sistema para HTTPS | El antivirus del equipo intercepta HTTPS con una raíz que solo está en Windows. La verificación sigue activa | Ninguno conocido |
+| 10 | `safe.directory=*` solo en las órdenes de la aplicación | D: es exFAT y no guarda propietario, así que Git rechazaría todo. Solo se leen objetos, con hooks y filtros anulados | La protección de Git se sustituye por ese endurecimiento |
+| 11 | Ejecución dinámica desactivada (sustituida por la 20) | No hay aislamiento instalado ni adaptador probado | Sin trazas ni cobertura real |
+| 12 | Dirección con todo el estado y sin biblioteca de rutas | Enlaces compartibles con poco código | Enrutador propio, muy pequeño |
+| 13 | API nativa de Ollama en vez de la compatible con OpenAI | La compatible recortó un prompt de 4.716 tokens a 2.050 sin avisar | Un proveedor más que mantener |
+| 14 | Rutas de tipo que el analizador escribe y el enlazador recorre | Los hechos siguen siendo por archivo y cacheables | No equivale a un comprobador de tipos |
+| 15 | El paquete que define el repositorio es interno aunque un ejemplo lo declare como dependencia | En `click` y `flask` los tests aparecían desconectados del código | Un paquete externo con el mismo nombre se confundiría |
+| 16 | Una llamada a un método de interfaz lleva a la interfaz en Go y Java, y en TypeScript queda sin resolver si es una propiedad con una función | Es lo único que demuestra el código | El impacto no llega solo a las clases que la implementan |
+| 17 | En Go, importar un paquete enlaza con todos sus archivos, pero cuenta como un import | Go importa paquetes, no archivos | Un archivo parece depender de vecinos que no usa |
+| 18 | Los ciclos de Java tienen severidad baja | Java los admite sin fallos al cargar | Un acoplamiento fuerte destaca menos |
+| 19 | Sin compiladores de Go, Java ni TypeScript | Compilar puede ejecutar código del repositorio y descargar dependencias | Algunas llamadas quedan sin resolver |
+| 20 | Distribución de WSL propia con bubblewrap, en vez de Docker | WSL ya estaba en el equipo, cabe en D: y no necesita un servicio residente | Comparte núcleo con las demás distribuciones |
+| 21 | El entorno no se activa hasta superar su comprobación, y se repite antes de cada ejecución | Un aislamiento supuesto no es aislamiento | Unas décimas de segundo por ejecución |
+| 22 | Solo paquetes compilados de PyPI | Un paquete con código fuente ejecuta su instalador mientras hay red | Algunos paquetes antiguos no se pueden instalar |
+| 23 | De `addopts` solo se conservan las opciones que eligen pruebas | Las de cobertura o paralelismo exigen complementos y falsean la traza. Quitarlas todas hizo que `click` ejecutara sus pruebas de estrés | Alguna prueba puede comportarse distinto |
+| 24 | El repositorio no se instala: se añade a la ruta de Python y se declara su nombre y versión | Instalarlo ejecutaría su código de construcción | Fallan las pruebas que necesitan sus comandos o complementos instalados |
+| 25 | Lo observado no modifica el grafo | Una ejecución muestra lo que pasó, no todo lo que puede pasar | Hay que mirar las dos cosas |

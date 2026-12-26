@@ -1,0 +1,39 @@
+[project]
+name = "codeintel"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115", "uvicorn>=0.30", "pydantic>=2.8", "pathspec>=0.12", "httpx>=0.27", "pyyaml>=6", "packaging>=24",
+  "tree-sitter>=0.25", "tree-sitter-javascript>=0.25", "tree-sitter-typescript>=0.23",
+  "tree-sitter-go>=0.25", "tree-sitter-java>=0.23", "tree-sitter-rust>=0.24", "tree-sitter-c-sharp>=0.23",
+]
+
+[project.optional-dependencies]
+ai = ["anthropic>=2"]
+dev = ["pytest", "pytest-cov", "ruff", "mypy", "types-PyYAML", "psutil"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["fixtures", ".venv"]
+addopts = "-q -m 'not perf'"
+markers = ["sandbox: ejecuta código en la distribución aislada de WSL", "live: requiere internet real", "perf: medición de rendimiento con repositorio sintético"]
+
+[tool.ruff]
+line-length = 140
+extend-exclude = ["tests/fixtures"]
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["E501", "S101", "S603", "S607", "S608", "B008"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501"]
+"codeintel/sandbox/*" = ["S108"]  # /tmp es un tmpfs propio de cada ejecución
+
+[tool.mypy]
+python_version = "3.12"
+packages = ["codeintel"]
+check_untyped_defs = true
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "codeintel.sandbox.*"  # programas para Linux: aquí se comprueban con los tipos de Windows
+ignore_errors = true

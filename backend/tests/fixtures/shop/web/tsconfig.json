@@ -1,0 +1,4 @@
+{
+  // alias de la aplicación
+  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"] }, },
+}
