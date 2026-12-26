@@ -150,8 +150,8 @@ Tres réplicas se ejecutaron en Godot 4.8 sin ventana, con imágenes y sonidos d
 
 - Mide si el encargo contiene la información, no si una IA concreta la obedece. Las seis réplicas de la tabla las construyó un programa, `construir.py`, que copia lo que dice el texto. No se ha probado con ChatGPT, Gemini ni otras.
 - Los fallos encontrados en los seis juegos se corrigieron y se volvió a medir con los mismos. No es una cifra a ciegas.
-- Son juegos pequeños, con funciones de menos de 40 líneas casi siempre. De las más largas el encargo solo incluye los pasos que fijan valores o condiciones.
-- Unity y Unreal no se han reconstruido: solo se comprobó el texto que se genera.
+- Son juegos pequeños, con funciones de menos de 80 líneas casi siempre. De las más largas el encargo solo incluye los pasos que fijan valores o condiciones.
+- Unreal no se ha reconstruido: solo se comprobó el texto que se genera.
 
 ```powershell
 python benchmarks\replicas\construir.py ENCARGO.md CARPETA_NUEVA
@@ -160,6 +160,38 @@ python benchmarks\replicas\rellenos.py CARPETA_NUEVA ENCARGO.md
 ```
 
 `lineas.py` compara el texto sin usar el lector de la aplicación, para ver también lo que ese lector se calla.
+
+### Unity
+
+Medido el 2026-12-26 con ocho juegos públicos de Unity de ocho autores, de la misma forma. «A ciegas» es el resultado del primer intento, antes de corregir nada con ese juego; con los dos primeros se encontraron los fallos iniciales.
+
+| Juego | Código, v0.2.1 → v0.2.2 | A ciegas | Propiedades de escena que faltaban, v0.2.1 → v0.2.2 |
+|---|---|---|---|
+| `zigurous/unity-asteroids-tutorial` | 194 → 200 de 200 | no | 108 → 0 |
+| `aritazandi/Unity-Flappy-Bird-Clone` | 57 → 76 de 76 | no | 46 → 0 |
+| `isobe-h/breakout` | 61 → 84 de 84 | 84 | 62 → 1 |
+| `Shorkie/Asteroids-Clone` | 372 → 442 de 442 | 420 | 121 → 25 |
+| `the-zgl/unity-breakout-game` | 474 → 540 de 549 | 489 | 2 → 0 |
+| `tech-chieftain/Unity-Flappy-Bird-Clone` | 51 → 70 de 70 | 70 | 26 → 0 |
+| `Maxime-Antoine/Breakout` | 74 → 81 de 81 | 81 | 212 → 16 |
+| `cdakin-so/Kessler` | 1.003 → 1.041 de 1.043 | 1.040 | 110 → 4 |
+| **Total** | **2.286 → 2.534 de 2.545** | | **687 → 46** |
+
+Las 46 se buscaron a mano en el encargo: están, escritas de otra forma (una curva en una línea, el nombre de una capa en vez de su número), o son valores de fábrica. No falta ninguna que cambie el juego.
+
+El código original y el de cada réplica se compilaron con las bibliotecas de Unity 2021.3. **Las réplicas no añaden ningún error**: seis compilan limpias; `the-zgl` y `cdakin-so` ya tienen 5 y 36 errores en el original, por paquetes que no están en esas bibliotecas.
+
+**Lo que no demuestra:**
+
+- **Ninguna réplica se ha abierto ni jugado en Unity**: hace falta una cuenta y una licencia.
+- Como en Godot, las réplicas las construye un programa que copia el texto. No se ha probado con ninguna IA.
+- El medidor lee las escenas por su cuenta, pero usa la lista de valores de fábrica de la aplicación.
+- No se comparan los guiones del editor ni las pruebas: 7 archivos de `the-zgl` y 2 de `cdakin-so`. Tampoco un guion vacío de este último.
+- Un noveno juego, `AngelC21/UnityBreakoutGame`, guarda sus escenas en binario y no se pudo medir. La aplicación lo avisa y explica cómo cambiarlo.
+
+```powershell
+python benchmarks\replicas\unity.py ORIGINAL ENCARGO.md CARPETA_NUEVA -v
+```
 
 ## Rendimiento
 

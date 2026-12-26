@@ -16,6 +16,7 @@ from typing import Any
 
 from ..models import FileFacts, FileRecord
 from ..security.secrets import redact
+from . import unity
 from .manifests import ManifestData
 
 MAX_SCENE_BYTES = 25_000_000
@@ -137,28 +138,6 @@ INSTALLED: list[tuple[str, str, str]] = [
     ("Java", r"(^|/)minecraft[^/]*\.jar$", "archivo de Minecraft"),
 ]
 
-UNITY_CLASSES = {
-    "20": "Cámara", "23": "Malla visible", "33": "Forma 3D", "50": "Física 2D", "54": "Física 3D", "58": "Colisión circular 2D", "60": "Colisión poligonal 2D",
-    "61": "Colisión rectangular 2D", "64": "Colisión de malla", "65": "Colisión de caja", "66": "Colisión compuesta 2D", "81": "Oyente de audio",
-    "82": "Fuente de audio", "95": "Animador", "96": "Estela", "108": "Luz", "111": "Animación", "119": "Proyector", "120": "Línea", "135": "Colisión esférica",
-    "136": "Colisión de cápsula", "137": "Malla con huesos", "143": "Control de personaje", "154": "Colisión de terreno", "195": "Agente de navegación",
-    "198": "Partículas", "212": "Imagen 2D", "218": "Terreno", "222": "Interfaz", "223": "Lienzo de interfaz", "225": "Grupo de interfaz", "331": "Máscara 2D",
-    "328": "Vídeo", "1839735485": "Mapa de casillas", "483693784": "Mapa de casillas visible", "19719996": "Colisión de casillas",
-}  # fmt: skip
-UNITY_SKIP = {"4", "224", "1", "114", "29", "104", "157", "196"}
-
-# lo que hace falta para rehacer cada componente, con el valor que Unity pone si nadie lo toca
-UNITY_VALUES = {
-    "m_LocalPosition": ("posición", "(0, 0, 0)"), "m_LocalEulerAnglesHint": ("giro", "(0, 0, 0)"), "m_LocalScale": ("escala", "(1, 1, 1)"),
-    "m_AnchoredPosition": ("posición en pantalla", "(0, 0)"), "m_SizeDelta": ("tamaño", ""), "m_AnchorMin": ("ancla mínima", ""), "m_AnchorMax": ("ancla máxima", ""),
-    "m_Size": ("tamaño", ""), "m_Radius": ("radio", ""), "m_Height": ("altura", ""), "m_Center": ("centro", "(0, 0, 0)"), "m_Offset": ("desplazamiento", "(0, 0)"),
-    "m_IsTrigger": ("solo detecta", "0"), "m_Mass": ("masa", "1"), "m_GravityScale": ("gravedad", "1"), "m_LinearDrag": ("freno", "0"), "m_Drag": ("freno", "0"),
-    "m_UseGravity": ("usa gravedad", "1"), "m_IsKinematic": ("cinemático", "0"), "m_BodyType": ("tipo de cuerpo", "0"), "m_Constraints": ("ejes bloqueados", "0"),
-    "orthographic": ("ortográfica", "0"), "orthographic size": ("tamaño de vista", ""), "field of view": ("campo de visión", ""), "m_BackGroundColor": ("fondo", ""),
-    "m_Color": ("color", "(1, 1, 1, 1)"), "m_Sprite": ("imagen", ""), "m_SortingOrder": ("orden de dibujo", "0"), "m_Intensity": ("intensidad", "1"),
-    "m_Volume": ("volumen", "1"), "m_audioClip": ("sonido", ""), "Loop": ("en bucle", "0"), "m_Mesh": ("malla", ""), "m_Controller": ("animaciones", ""),
-}  # fmt: skip
-
 CODE_ENGINES: list[tuple[str, str, str, str]] = [  # ecosistema, paquete, motor, tipo
     ("npm", "phaser", "Phaser", "2D"), ("npm", "three", "Three.js", "3D"), ("npm", "@babylonjs/core", "Babylon.js", "3D"), ("npm", "babylonjs", "Babylon.js", "3D"),
     ("npm", "pixi.js", "PixiJS", "2D"), ("npm", "kaboom", "Kaboom", "2D"), ("npm", "kaplay", "KAPLAY", "2D"), ("npm", "excalibur", "Excalibur", "2D"),
@@ -188,23 +167,6 @@ def _name(path: str) -> str:
 
 def _clean(value: str) -> str:
     return redact(value.strip().strip('"'))[0][:120]
-
-
-def _unity_values(body: str) -> dict[str, str]:
-    out = {}
-    for k, v in re.findall(r"^  ([\w ]+):[ \t]+(\S.*)$", body, re.M):
-        if k not in UNITY_VALUES:
-            continue
-        name, usual = UNITY_VALUES[k]
-        if g := re.search(r"guid: ([0-9a-f]{32})", v):
-            v = f"guid:{g[1]}"
-        elif v.startswith("{fileID"):
-            continue
-        elif v.startswith("{"):
-            v = "(" + ", ".join(re.sub(r"^-0$", "0", x) for x in re.findall(r"\w+: ([^,}]+)", v)) + ")"
-        if v != usual:
-            out[name] = _clean(v)
-    return out
 
 
 def _godot_props(block: str) -> dict[str, str]:
@@ -247,6 +209,13 @@ class EngineReader:
         self.company = ""
         self.settings: list[dict[str, str]] = []  # ventana, gravedad y otros ajustes que cambian cómo se ve o se mueve
         self.errors: list[tuple[str, str]] = []
+        self.notices: list[str] = []  # lo que la persona debe saber para que el resultado esté completo
+        self.sprites: dict[str, dict[str, str]] = {}  # imagen → nombre de cada recorte
+        self.textures: list[dict[str, Any]] = []
+        self.sorting: dict[str, str] = {"0": "Default"}
+        self.matrix: dict[str, str] = {}
+        self.slots: list[str] = []  # capas por número, con sus huecos
+        self.keys: dict[str, tuple[list[str], set[str]]] = {}  # código C# → teclas y controles que lee
 
     # --- lectura ---
 
@@ -260,15 +229,18 @@ class EngineReader:
         elif low.endswith((".rbxlx", ".rbxmx")):
             handler = self._roblox_place
         elif low.endswith(".meta"):
-            if m := re.search(r"^guid: ([0-9a-f]{32})", text, re.M):
-                self.guids[m[1]] = path[:-5]
+            handler = self._unity_meta
         elif low.endswith(".uid") and text.startswith("uid://"):
             self.guids[text.strip()] = path[:-4]
         elif low.endswith(".uproject"):
             handler = self._uproject
         elif low.endswith(".yyp"):
             handler = self._gamemaker
-        elif low.endswith(".asset") and "projectsettings/" not in low and text.startswith("%YAML"):
+        elif (
+            low.endswith((".asset", ".anim", ".controller", ".mat", ".physicsmaterial2d", ".physicmaterial"))
+            and "projectsettings/" not in low
+            and text.startswith("%YAML")
+        ):
             handler = self._unity_asset
         else:
             handler = {
@@ -277,6 +249,9 @@ class EngineReader:
                 "tagmanager.asset": self._unity_tags,
                 "editorbuildsettings.asset": self._unity_build,
                 "inputmanager.asset": self._unity_input,
+                "physics2dsettings.asset": self._unity_physics,
+                "dynamicsmanager.asset": self._unity_physics,
+                "timemanager.asset": self._unity_time,
                 "project.godot": self._godot_project,
                 "defaultengine.ini": self._unreal_engine,
                 "defaultinput.ini": self._unreal_input,
@@ -288,6 +263,16 @@ class EngineReader:
                 handler = self._unity_packages
             elif low.endswith(".inputactions"):
                 handler = self._unity_actions
+        if low.endswith(".cs") and "Input" in text or low.endswith(".cs") and "Keyboard.current" in text:
+            keys = re.findall(r"\bKeyCode\.(\w+)", text) + re.findall(r"\b(?:Keyboard|Mouse|Gamepad)\.current\.(\w+)", text)
+            keys += [
+                {"0": "clic izquierdo", "1": "clic derecho", "2": "clic central"}[b]
+                for b in re.findall(r"\bInput\.GetMouseButton(?:Down|Up)?\(([012])\)", text)
+            ]
+            self.keys[path] = (
+                list(dict.fromkeys(keys)),
+                set(re.findall(r"\bInput\.Get(?:Axis|AxisRaw|Button|ButtonDown|ButtonUp)\(\s*\"([^\"]+)\"", text)),
+            )
         if re.fullmatch(r"(licen[sc]e|copying|unlicense)(\.\w+)?", name, re.I) and "/" not in path:
             self.license = {"name": license_name(text), "path": path}
         if re.fullmatch(r"readme(\.\w+)?", name, re.I) and "/" not in path and self.readme is None:
@@ -311,12 +296,20 @@ class EngineReader:
             self.title = (_clean(m[1]), path, text.count("\n", 0, m.start(1)) + 1)
         if m := re.search(r"^\s*companyName:\s*(.+)$", text, re.M):
             self.company = _clean(m[1])
+        size = [m[1] for k in ("Width", "Height") if (m := re.search(rf"^\s*defaultScreen{k}: (\d+)", text, re.M))]
+        if len(size) == 2:
+            self.settings.append({"name": "ventana", "value": " × ".join(size)})
 
     def _unity_tags(self, path: str, text: str) -> None:
         tags = re.search(r"^\s*tags:\s*\n((?:\s*- .*\n)+)", text, re.M)
         layers = re.search(r"^\s*layers:\s*\n((?:\s*-.*\n)+)", text, re.M)
         self.tags += [_clean(t) for t in re.findall(r"- (\S.*)", tags[1])] if tags else []
-        self.layers += [_clean(t) for t in re.findall(r"- (\S.*)", layers[1])] if layers else []
+        self.slots = [_clean(t) for t in re.findall(r"-[ \t]*(.*)", layers[1])] if layers else []
+        self.layers += [f"{i} {t}" for i, t in enumerate(self.slots) if t]
+        sorting = re.findall(r"- name: (.*)\n\s*uniqueID: (\d+)", text)
+        self.sorting |= {str(int(i) - (1 << 32) * (int(i) >= 1 << 31)): _clean(n) for n, i in sorting}  # las escenas lo guardan con signo
+        if len(sorting) > 1:
+            self.settings.append({"name": "capas de dibujo, de atrás a delante", "value": ", ".join(_clean(n) for n, _ in sorting)})
 
     def _unity_build(self, path: str, text: str) -> None:
         self.build_scenes = re.findall(r"enabled: 1\s*\n\s*path: (.+)", text)
@@ -359,69 +352,37 @@ class EngineReader:
                 self.packages.append({"name": name, "version": redact(str(version))[0], "path": path, "line": ln})
 
     def _unity_scene(self, path: str, text: str) -> None:
-        objects: dict[str, dict[str, Any]] = {}
-        parts: list[tuple[str, str, str, int]] = []  # clase, objeto, cuerpo, línea
-        line = 1
-        blocks = re.split(r"(?m)^(?=--- !u!)", text)
-        for b in blocks:
-            if m := re.match(r"--- !u!(\d+) &(-?\d+)", b):
-                cls, fid = m[1], m[2]
-                if cls == "1":
-                    n = re.search(r"^\s*m_Name:[ \t]*(.*)$", b, re.M)
-                    tag = re.search(r"^\s*m_TagString:[ \t]*(.*)$", b, re.M)
-                    active = re.search(r"^\s*m_IsActive: 0", b, re.M) is None
-                    objects[fid] = {
-                        "name": _clean(n[1]) if n else "", "line": line, "parts": [], "scripts": [], "values": {},
-                        **({"tag": _clean(tag[1])} if tag and tag[1].strip() != "Untagged" else {}), **({} if active else {"hidden": True}),
-                    }  # fmt: skip
-                elif cls == "1001":
-                    n = re.search(r"propertyPath: m_Name\s*\n\s*value: (.*)", b)
-                    src = re.search(r"m_SourcePrefab: \{[^}]*guid: ([0-9a-f]{32})", b)
-                    objects[fid] = {
-                        "name": _clean(n[1]) if n else "", "line": line, "parts": [], "scripts": [], "values": {}, "prefab": src[1] if src else "",
-                    }  # fmt: skip
-                elif g := re.search(r"m_GameObject: \{fileID: (-?\d+)\}", b):
-                    parts.append((cls, g[1], b, line))
-            line += b.count("\n")
-        place = {m[1]: g[1] for b in blocks if (m := re.match(r"--- !u!(?:4|224) &(-?\d+)", b)) and (g := re.search(r"m_GameObject: \{fileID: (-?\d+)\}", b))}  # fmt: skip
-        for cls, owner, body, _ in parts:
-            o = objects.get(owner)
-            if o is None:
-                continue
-            if cls in {"4", "224"} and (f := re.search(r"m_Father: \{fileID: (-?\d+)\}", body)) and place.get(f[1]) in objects:
-                o["inside"] = objects[place[f[1]]]["name"]
-            if cls != "114" and (known := _unity_values(body)):
-                o["values"]["" if cls in {"4", "224"} else UNITY_CLASSES.get(cls, "Otros")] = known
-            if cls == "114":
-                if s := re.search(r"m_Script: \{[^}]*guid: ([0-9a-f]{32})", body):
-                    o["scripts"].append(s[1])
-                    values = {
-                        k: _clean(v)
-                        for k, v in re.findall(r"^  (?!m_)(\w+):[ \t]+(\S.*)$", body, re.M)
-                        if not v.startswith("{fileID") and k != "serializedVersion"
-                    }
-                    if values:
-                        o["values"][s[1]] = dict(list(values.items())[:40])
-            elif cls not in UNITY_SKIP:
-                o["parts"].append(UNITY_CLASSES.get(cls) or (re.search(r"^(\w+):", body, re.M) or ["", f"componente {cls}"])[1])
-        rows = sorted(objects.values(), key=lambda o: (not o["scripts"], not o["parts"], o["line"]))
-        self.scenes.append(
-            {
-                "name": PurePosixPath(path).stem,
-                "path": path,
-                "prefab": path.lower().endswith(".prefab"),
-                "total": len(rows),
-                "objects": rows[:MAX_OBJECTS],
-            }
-        )
+        self.scenes.append(unity.scene(path, text, lambda bits: f"layers:{bits}"))
 
     def _unity_asset(self, path: str, text: str) -> None:
-        if s := re.search(r"m_Script: \{[^}]*guid: ([0-9a-f]{32})", text):
-            values = {k: _clean(v) for k, v in re.findall(r"^  (?!m_)(\w+):[ \t]+(\S.*)$", text, re.M) if not v.startswith("{fileID")}
-            if values:
-                self.resources.append(
-                    {"name": PurePosixPath(path).stem, "path": path, "script": s[1], "values": dict(list(values.items())[:40])}
-                )
+        if (found := unity.resource(path, text)) and found[1]:
+            self.resources.append({"name": PurePosixPath(path).stem, "path": path, "script": found[0], "values": found[1]})
+
+    def _unity_meta(self, path: str, text: str) -> None:
+        if m := re.search(r"^guid: ([0-9a-f]{32})", text, re.M):
+            self.guids[m[1]] = path[:-5]
+            if "TextureImporter:" in text:
+                self.sprites[m[1]] = unity.pieces_of(text)
+                if values := unity.texture(text):
+                    self.textures.append(
+                        {"name": PurePosixPath(path[:-5]).name, "path": path[:-5], "script": "Imagen del juego", "values": values}
+                    )
+
+    def _unity_physics(self, path: str, text: str) -> None:
+        two = "Physics2DSettings:" in text
+        if (g := re.search(r"^  m_Gravity: \{x: (\S+), y: (\S+?)(?:, z: (\S+))?\}", text, re.M)) and (g[1], g[2], g[3] or "0") != (
+            "0",
+            "-9.81",
+            "0",
+        ):
+            self.settings.append({"name": f"gravedad {'2D' if two else '3D'}", "value": f"({', '.join(x for x in g.groups() if x)})"})
+        if m := re.search(r"^  m_LayerCollisionMatrix: ([0-9a-f]+)", text, re.M):
+            self.matrix["2D" if two else "3D"] = m[1]
+
+    def _unity_time(self, path: str, text: str) -> None:
+        for key, usual, name in (("Fixed Timestep", "0.02", "paso de la física (segundos)"), ("m_TimeScale", "1", "velocidad del tiempo")):
+            if (m := re.search(rf"^  {key}: (\S+)", text, re.M)) and m[1] != usual:
+                self.settings.append({"name": name, "value": m[1]})
 
     # --- Godot ---
 
@@ -682,6 +643,14 @@ class EngineReader:
         game = engine is not None and (not engine.get("soft") or _looks_like_game(paths, facts))
         kind, label = ("installed", f"Juego instalado · {engine['name']}") if installed and engine else ("game", f"Juego · {engine['name']}") if game and engine else _software(files, facts, manifests, why)  # fmt: skip
         self._resolve_guids()
+        if self.engine.get("name") == "Unity":
+            self._unity_controls()
+            closed = [f.path for f in files if f.category == "binary" and f.path.lower().endswith((".unity", ".prefab"))]
+            if closed:
+                self.notices.append(
+                    f"{len(closed)} escenas o prefabricados están guardados en binario y no se pueden leer: {', '.join(_name(p) for p in closed[:6])}. "
+                    "Para incluirlos, abre el proyecto en Unity, elige Edit > Project Settings > Editor > Asset Serialization > Force Text, guarda y vuelve a analizar."
+                )
         for a in self.autoloads:
             a["path"] = self.guids.get(a["path"], a["path"])
         scripts = {p for s in self.scenes for o in s["objects"] for p in o["scripts"]}
@@ -692,7 +661,7 @@ class EngineReader:
             "scenes": self._ordered_scenes(), "inputs": [i for i in self.inputs if i["action"]][:200], "autoloads": self.autoloads, "tags": self.tags, "layers": self.layers, "settings": self.settings[:40],
             "uids": {k: v for k, v in self.guids.items() if k.startswith("uid://")},
             "packages": self.packages[:200], "resources": self.resources[:300], "assets": sorted(assets.values(), key=lambda a: -a["files"]),
-            "middleware": middleware, "attached_scripts": sorted(scripts), "bytes": sum(size.values()), "errors": self.errors[:50],
+            "middleware": middleware, "attached_scripts": sorted(scripts), "bytes": sum(size.values()), "errors": self.errors[:50], "notices": self.notices,
         }  # fmt: skip
 
     def _installed(self, paths: list[str], header: Callable[[str], bytes]) -> dict[str, Any] | None:
@@ -754,23 +723,70 @@ class EngineReader:
         return None
 
     def _resolve_guids(self) -> None:
+        """Cambia identificadores por nombres: hasta que no se han leído todos los archivos no se sabe a cuál apuntan."""
+
         def path(g: str) -> str:
             return self.guids.get(g, "") if re.fullmatch(r"[0-9a-f]{32}", g) else g
+
+        def named(m: re.Match[str]) -> str:
+            part = self.sprites.get(m[1], {}).get(m[2] or "", "")
+            where = self.guids.get(m[1], "")
+            return where + (f" «{part}»" if part and part != PurePosixPath(where).stem else "") if where else "recurso de un paquete"
+
+        def layers(m: re.Match[str]) -> str:
+            bits = int(m[1])
+            if bits in {0, 4294967295}:
+                return "todas las capas" if bits else "ninguna capa"
+            on = [str(self.slots[i] if i < len(self.slots) and self.slots[i] else i) for i in range(32) if bits >> i & 1]
+            off = [str(self.slots[i] if i < len(self.slots) and self.slots[i] else i) for i in range(32) if not bits >> i & 1]
+            return "todas menos " + ", ".join(off) if len(off) < len(on) else ", ".join(on)
+
+        def text(v: str) -> str:
+            v = re.sub(r"guid:([0-9a-f]{32})(?::(-?\d+))?", named, v)
+            return re.sub(r"^layers:(\d+)$|(?<== )layers:(\d+)", lambda m: layers(m) if m[1] else layers(re.match(r"(\d+)", m[2])), v)  # type: ignore[arg-type]
 
         for s in self.scenes:
             for o in s["objects"]:
                 o["external_scripts"] = sum(1 for g in o["scripts"] if not path(g))  # de paquetes que no están en la carpeta
-                o["values"] = {path(k): v for k, v in o["values"].items() if v and (path(k) or not k)}
-                for v in o["values"].values():
-                    for k in [k for k, x in v.items() if x.startswith("guid:")]:
-                        v[k] = path(v[k][5:])
-                        if not v[k]:
-                            del v[k]
-                o["scripts"] = [p for g in o["scripts"] if (p := path(g))]
                 if o.get("prefab"):
                     o["prefab"] = path(o["prefab"])
                     o["name"] = o["name"] or PurePosixPath(o["prefab"]).stem
-        self.resources = [{**r, "script": path(r["script"])} for r in self.resources if path(r["script"])]
+                if "inside" in o:
+                    o["inside"] = PurePosixPath(text(o["inside"])).stem if "guid:" in o["inside"] else o["inside"]
+                if "layer" in o:
+                    n = int(o["layer"])
+                    o["layer"] = self.slots[n] if n < len(self.slots) and self.slots[n] else str(n)
+                values: dict[str, dict[str, str]] = {}
+                for who, vs in o["values"].items():
+                    if vs:
+                        who = text(who)
+                        name, n = who, 2
+                        while name in values:
+                            name, n = f"{who} ({n})", n + 1
+                        values[name] = {k: self.sorting.get(v[8:], v[8:]) if v.startswith("sorting:") else text(v) for k, v in vs.items()}
+                o["values"] = values
+                o["scripts"] = [p for g in o["scripts"] if (p := path(g))]
+            for x in s.get("signals", []):
+                x.update({k: text(v) for k, v in x.items() if "guid:" in v})
+            for x in s.get("settings", []):
+                x["value"] = text(x["value"])
+        self.resources = [
+            {**r, "script": path(r["script"].removeprefix("guid:")), "values": {k: text(v) for k, v in r["values"].items()}}
+            for r in self.resources
+        ]
+        self.resources = [r for r in self.resources if r["script"]] + self.textures
+
+    def _unity_controls(self) -> None:
+        """De los controles que Unity trae de serie, deja los que el código usa, y añade las teclas que lee directamente."""
+        used = {a for _, names in self.keys.values() for a in names}
+        if any(i["path"].lower().endswith("inputmanager.asset") for i in self.inputs):
+            self.inputs = [i for i in self.inputs if not i["path"].lower().endswith("inputmanager.asset") or i["action"] in used]
+        self.inputs += [
+            {"action": f"Teclas que lee {_name(p)}", "keys": keys, "path": p} for p, (keys, _) in sorted(self.keys.items()) if keys
+        ]
+        for kind, hexa in self.matrix.items():
+            if pairs := unity.matrix(hexa, self.slots):
+                self.settings.append({"name": f"capas que no chocan en {kind}", "value": pairs[:LONG_VALUE]})
 
     def _ordered_scenes(self) -> list[dict[str, Any]]:
         order = {p.strip(): i for i, p in enumerate(self.build_scenes)}

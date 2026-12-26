@@ -8,6 +8,7 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 from ..analyzers import Registry
 from ..analyzers.light import LIGHT
@@ -21,6 +22,7 @@ from ..ingestion.sources import Entry, GitSource, LocalSource, Source
 from ..models import FileFacts, FileRecord
 from ..security.secrets import find_secrets
 from ..storage.db import Store
+from .activity import Activity, count
 from .findings import build_findings
 
 log = logging.getLogger("codeintel.indexer")
@@ -54,12 +56,15 @@ def stable_hash(text: str) -> str:
 
 
 class Indexer:
+    beat = 0.3  # segundos entre avisos de progreso: cada uno es una escritura en el disco
+
     def __init__(self, store: Store, registry: Registry, settings: Settings):
         self.store, self.registry, self.settings = store, registry, settings
         self.local_source: type[LocalSource] = LocalSource  # el navegador pone aquí el suyo
         self._cancel: dict[int, threading.Event] = {}
         self._active: dict[tuple[int, str], int] = {}
         self._lock = threading.Lock()
+        self._activity: dict[int, Activity] = {}
 
     def start(self, project: dict, ref: str = "", wait: bool = False) -> int:
         """Lanza un análisis. Si ya hay uno igual en curso, devuelve ese."""
@@ -72,6 +77,7 @@ class Indexer:
             rid = self.store.create_run(project["id"], commit)
             self._active[key] = rid
             self._cancel[rid] = threading.Event()
+            self._activity[rid] = Activity()
         self._launch((project, rid, commit, key), wait)
         return rid
 
@@ -80,6 +86,11 @@ class Indexer:
         thread.start()
         if wait:
             thread.join()
+
+    def activity(self, rid: int) -> dict[str, Any] | None:
+        """Qué está haciendo un análisis en marcha."""
+        a = self._activity.get(rid)
+        return a.snapshot() if a else None
 
     def cancel(self, rid: int) -> bool:
         event = self._cancel.get(rid)
@@ -101,6 +112,7 @@ class Indexer:
             with self._lock:
                 self._active.pop(key, None)
                 self._cancel.pop(rid, None)
+                self._activity.pop(rid, None)
 
     def _check(self, rid: int) -> None:
         if self._cancel[rid].is_set():
@@ -111,16 +123,21 @@ class Indexer:
         root = Path(project["root"])
         exclude = project["settings"].get("exclude", [])
         source: Source = GitSource(root, commit, exclude) if commit else self.local_source(root, exclude)
-        self.store.update_run(rid, phase="Descubriendo archivos")
+        act = self._activity.setdefault(rid, Activity())
+        self.store.update_run(rid, phase=act.step("Buscando los archivos"))
         entries: list[Entry] = []
         for e in source.entries():
             entries.append(e)
             if len(entries) % 500 == 0:
                 self._check(rid)
+                act.line(e.path)
+                act.note(count(len(entries), "encontrado", "encontrados"))
                 self.store.update_run(rid, done=len(entries))
             if len(entries) > self.settings.max_files:
                 raise ValueError(f"el repositorio supera {self.settings.max_files} archivos; añade exclusiones en los ajustes")
         t_scan = time.perf_counter()
+        skipped = sum(bool(e.skip) for e in entries)
+        act.note(count(len(entries), "encontrado", "encontrados") + (f", {count(skipped, 'apartado', 'apartados')}" if skipped else ""))
 
         engine = EngineReader()
         files, facts, manifests, secrets, cached = self._parse(rid, source, entries, engine)
@@ -129,17 +146,21 @@ class Indexer:
         def header(path: str) -> bytes:
             return source.header(by_entry[path])
 
+        self.store.update_run(rid, phase=act.step("Reconociendo de qué está hecho"), done=0, total=0)
         profile = engine.finish(files, facts, manifests, header)
         manifests.globals = {a["name"]: a["path"] for a in engine.autoloads}
         t_parse = time.perf_counter()
 
         self._check(rid)
-        self.store.update_run(rid, phase="Enlazando relaciones")
+        act.note(profile["label"] + (f", {count(len(profile['scenes']), 'escena', 'escenas')}" if profile["scenes"] else ""))
+        self.store.update_run(rid, phase=act.step("Uniendo las piezas"))
         link = Linker(files, facts, manifests).run()
+        act.note(count(len(link.edges), "conexión", "conexiones"))
         t_link = time.perf_counter()
         self._check(rid)
-        self.store.update_run(rid, phase="Calculando diagnósticos")
+        self.store.update_run(rid, phase=act.step("Buscando problemas"))
         findings = build_findings(files, facts, link, manifests, secrets)
+        act.note(count(len(findings), "aviso", "avisos"))
 
         info = git.info(root, "HEAD" if commit == project["settings"].get("head", "") else commit)
         code = [f for f in files if f.status in {"parsed", "partial", "failed"}]
@@ -166,7 +187,7 @@ class Indexer:
             },
         }
         self._check(rid)
-        self.store.update_run(rid, phase="Guardando resultados")
+        self.store.update_run(rid, phase=act.step("Guardando el resultado"))
         records = {
             "dependency": [d.model_dump() for d in manifests.dependencies],
             "config": [c.model_dump() for c in manifests.config],
@@ -206,7 +227,8 @@ class Indexer:
                 readable.append((e, rec))
             files.append(rec)
 
-        self.store.update_run(rid, phase="Analizando archivos", done=0, total=len(readable))
+        act = self._activity[rid]
+        self.store.update_run(rid, phase=act.step("Leyendo los archivos"), done=0, total=len(readable))
         by_path = {e.path: rec for e, rec in readable}
         last = time.monotonic()
         for i, (e, data) in enumerate(source.read_many([e for e, _ in readable]), 1):
@@ -215,14 +237,18 @@ class Indexer:
             if isinstance(data, OSError):
                 rec.status, rec.reason = "failed", f"no se pudo leer: {data.strerror or data}"
             else:
+                scenes = len(engine.scenes)
                 cached += self._one(rec, data, reader, secrets, facts, pending, engine)
+                act.read(rec, facts.get(e.path), engine.scenes[-1] if len(engine.scenes) > scenes else None)
             if len(pending) >= BATCH:
                 self.store.put_facts(pending)
                 pending.clear()
-            if time.monotonic() - last > 0.3:
+            if time.monotonic() - last > self.beat:
+                act.note(f"{i} de {len(readable)}")
                 self.store.update_run(rid, done=i)
                 last = time.monotonic()
         self.store.put_facts(pending)
+        act.note(count(len(readable), "leído", "leídos") + (f", {count(cached, 'sin cambios', 'sin cambios')}" if cached else ""))
         self.store.update_run(rid, done=len(readable))
         manifests = reader.finish()
         for path, message in manifests.errors:

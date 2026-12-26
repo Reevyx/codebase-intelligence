@@ -8,7 +8,7 @@ Actualizado: 2026-12-26.
 |---|---|
 | Página web que analiza carpetas, ZIP y GitHub en la pestaña | Navegador, con tres repositorios públicos; mismas cifras que la aplicación (`web/paridad.py`) |
 | Aplicación para Windows sin instalar Python, Node ni Git | Ejecutable real, con un PATH vacío: abrir, analizar, descargar de GitHub, cerrar |
-| Encargo para una IA: todo o por piezas, tres niveles de parecido | Seis juegos de Godot reconstruidos solo con el texto y comparados con el original; tres se ejecutaron (`docs/TESTING.md`). **No se ha medido cuánto lo respeta cada IA, ni se ha reconstruido un proyecto de Unity o Unreal** |
+| Encargo para una IA: todo o por piezas, tres niveles de parecido | Seis juegos de Godot y ocho de Unity reconstruidos solo con el texto y comparados con el original. Tres de Godot se ejecutaron; los de Unity solo se compilaron (`docs/TESTING.md`). **No se ha medido cuánto lo respeta cada IA, ni se ha abierto una réplica en Unity, ni se ha reconstruido un proyecto de Unreal** |
 | Proyectos de Godot, Unity y Unreal | Proyectos públicos reales de cada motor y pruebas del servidor |
 | Reconocer juegos instalados | 12 juegos reales de Steam y Epic; en uno no se identificó el motor y así se indica |
 | Piezas, vista general y mapa | Navegador |

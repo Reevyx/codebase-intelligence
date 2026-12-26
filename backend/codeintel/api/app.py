@@ -323,7 +323,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         r = s.store.run(rid)
         if not r:
             raise HTTPException(404, "el análisis no existe")
-        return r
+        activity = s.indexer.activity(rid)
+        done = max(r["done"], activity["done"]) if activity and r["total"] else r["done"]
+        return {**r, "done": done, "activity": activity}
 
     @app.post("/api/runs/{rid}/cancel")
     def cancel(rid: int, s: Svc):

@@ -33,3 +33,5 @@
 | 29 | Los encargos se redactan sin IA, con datos leídos del proyecto | Son repetibles, no inventan y no envían nada | El texto es más rígido |
 | 30 | El encargo se parte en mensajes y solo el último pide empezar | Muchas IA recortan mensajes largos sin avisar | Hay que pegar varios en proyectos grandes |
 | 31 | «Estructura» incluye los pasos de cada función | Sin ellos, la réplica inventaba velocidades, reglas y direcciones | El encargo es más largo y se parece más al código original |
+| 32 | De una escena de Unity se cuenta todo lo cambiado en el editor y solo se callan los valores de fábrica | Una lista de propiedades «interesantes» perdía conexiones, textos y capas | Hay que mantener la lista de valores de fábrica; los encargos son más largos |
+| 33 | La pantalla de espera enseña los pasos y archivos reales, guardados solo en memoria | Se ve qué hace el programa sin escribir más en el disco | Al terminar no queda registro de ese detalle |

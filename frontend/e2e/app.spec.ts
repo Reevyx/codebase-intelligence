@@ -25,6 +25,7 @@ test("abre y analiza un repositorio local", async ({ request }) => {
   await page.goto("/");
   await page.getByLabel(/O pega un enlace de GitHub/).fill(REPO);
   await page.getByRole("button", { name: "Abrir", exact: true }).click();
+  await expect(page.locator(".work-steps [aria-current=step]").first()).toBeVisible();  // la espera cuenta lo que hace
   await expect(page.locator(".intro h1")).toHaveText("shop", { timeout: 30_000 });  // se analiza solo
   await expect(page.locator(".tile").first()).toBeVisible();
   await shot(page, "01-vista");

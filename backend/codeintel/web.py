@@ -56,6 +56,8 @@ class BrowserSource(LocalSource):
 
 
 class BrowserIndexer(Indexer):
+    beat = 0.1  # aquí no hay disco: se puede contar más a menudo
+
     def _launch(self, args: tuple[dict, int, str, tuple[int, str]], wait: bool) -> None:
         self._guarded(*args)
 
@@ -78,7 +80,9 @@ class Engine:
 
             def tell(rid: int, **kw: Any) -> None:
                 update(rid, **kw)
-                progress(json.dumps({k: v for k, v in kw.items() if k in {"phase", "done", "total"}}))
+                progress(
+                    json.dumps({k: v for k, v in kw.items() if k in {"phase", "done", "total"}} | {"activity": s.indexer.activity(rid)})
+                )
 
             s.store.update_run = tell  # type: ignore[method-assign]
         self.app = create_app()

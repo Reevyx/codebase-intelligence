@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
+import type { Activity } from "../Work";
 
 /** Puente con el motor de análisis que corre dentro de la pestaña. Solo se usa en la versión web. */
-export interface EngineState { status: "idle" | "loading" | "ready" | "failed"; phase: string; done: number; total: number; error: string }
+export interface EngineState { status: "idle" | "loading" | "ready" | "failed"; phase: string; done: number; total: number; error: string; activity?: Activity | null }
 let state: EngineState = { status: "idle", phase: "", done: 0, total: 0, error: "" };
 const listeners = new Set<() => void>();
 const update = (s: Partial<EngineState>) => { state = { ...state, ...s }; listeners.forEach((f) => f()); };

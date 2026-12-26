@@ -19,8 +19,8 @@
 
 ## Encargos para una IA
 
-- El encargo contiene casi todo lo de un juego pequeño de Godot, pero no se ha medido cuánto lo respeta cada IA. Con Unity y Unreal no se ha reconstruido ningún proyecto.
-- De una función de más de 40 líneas solo van los pasos que fijan valores o condiciones. Para tenerla entera, usa «Exacto».
+- El encargo contiene casi todo lo de un juego pequeño de Godot, pero no se ha medido cuánto lo respeta cada IA. En Unity se comparó el texto de ocho juegos y se compiló su código, pero ninguna réplica se ha abierto en Unity. Con Unreal no se ha reconstruido ningún proyecto.
+- De una función de más de 80 líneas solo van los pasos que fijan valores o condiciones. Para tenerla entera, usa «Exacto».
 - Un valor de escena de más de 1.200 caracteres, como un mapa de casillas, no se copia: el encargo avisa y remite al original. Los complementos de Godot (`addons`) se nombran, pero hay que instalarlos aparte.
 - Imágenes, sonidos y modelos se describen por su nombre, y los PNG y GIF también por sus medidas; hay que copiarlos o crearlos aparte.
 - El nombre y la explicación de una pieza salen de su carpeta, su nombre y sus comentarios. Si el proyecto usa nombres poco claros, las piezas también los tendrán.
@@ -29,7 +29,7 @@
 
 - Un juego comercial compilado no se puede replicar desde aquí: solo se reconoce el motor y la tecnología.
 - En Unreal, los Blueprints, los mapas y los materiales son binarios: solo consta su nombre.
-- Unity guarda algunas escenas en binario si el proyecto lo pide así; esas no se leen.
+- Unity guarda algunas escenas en binario si el proyecto lo pide así; esas no se leen. El encargo lo avisa y dice cómo guardarlas como texto.
 
 ## Página web
 

@@ -1,3 +1,4 @@
+import type { Activity } from "./Work";
 import { useCallback, useEffect, useState } from "react";
 
 export type Epistemic = "observed" | "inferred" | "dynamic" | "hypothesis" | "unknown";
@@ -18,6 +19,7 @@ export interface RunMeta {
 export interface Run {
   id: number; project_id: number; ref: string; commit_sha: string; status: "running" | "done" | "failed" | "cancelled" | "interrupted";
   phase: string; done: number; total: number; error: string; meta: RunMeta; started_at: string; finished_at: string | null;
+  activity?: Activity | null;
 }
 export interface Project { id: number; name: string; root: string; origin: string; settings: { exclude?: string[]; head?: string }; last_run: Run | null }
 export interface Finding { rule: string; severity: "high" | "medium" | "low" | "info"; title: string; detail: string; epistemic: Epistemic; evidence: Evidence[] }
@@ -179,13 +181,13 @@ export function useApi<T>(path: string | null) {
 export async function analyze(project: number, ref: string, onProgress: (r: Run) => void): Promise<Run> {
   if (import.meta.env.MODE === "web") {
     const engine = await import("./engine/client");
-    const stop = engine.onProgress((s) => onProgress({ id: 0, status: "running", phase: s.phase, done: s.done, total: s.total } as Run));
+    const stop = engine.onProgress((s) => onProgress({ id: 0, status: "running", phase: s.phase, done: s.done, total: s.total, activity: s.activity } as Run));
     try { return await api<Run>(`/projects/${project}/runs`, { body: { ref } }); } finally { stop(); }
   }
   let run = await api<Run>(`/projects/${project}/runs`, { body: { ref } });
   while (run.status === "running") {
     onProgress(run);
-    await new Promise((ok) => setTimeout(ok, 400));
+    await new Promise((ok) => setTimeout(ok, 250));
     run = await api<Run>(`/runs/${run.id}`);
   }
   return run;

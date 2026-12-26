@@ -11,6 +11,8 @@ import { Execution } from "./views/Execution";
 import { PicksProvider } from "./picks";
 import { squarify } from "./Treemap";
 import { Replicate } from "./views/Replicate";
+import { next } from "./Home";
+import { Work } from "./Work";
 import type { Profile } from "./api";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -145,4 +147,15 @@ test("el encargo pide solo las piezas marcadas y se copia mensaje a mensaje", as
   await user.click(screen.getByRole("checkbox", { name: /Enemigos/ }));
   await user.click(screen.getByRole("radio", { name: /Exacto/ }));
   await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ targets: ["b"], detail: "exacto" }));
+});
+
+test("la pantalla de espera cuenta el paso actual y los últimos archivos", () => {
+  let s = next(null, "Leyendo la carpeta", 3);
+  for (let i = 1; i <= 12; i++) s = next(s, "Copiando los archivos", i, 12, `Assets/${i}.cs`);
+  expect(s.activity.steps).toEqual([{ name: "Leyendo la carpeta", note: "3 archivos", state: "done" }, { name: "Copiando los archivos", note: "12 de 12", state: "now" }]);
+  expect(s.activity.lines.map((x) => x.text)).toEqual(Array.from({ length: 9 }, (_, i) => `Assets/${i + 4}.cs`));
+  const { container } = render(<Work title="Leyendo Rana" activity={s.activity} done={s.done} total={s.total} />);
+  expect(screen.getByRole("status").textContent).toBe("Copiando los archivos");
+  expect(container.querySelector("[aria-current=step]")?.textContent).toContain("Assets/12.cs");
+  expect(next(s, "Arrancando el motor").activity.lines).toEqual([]);
 });

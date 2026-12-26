@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { api, DOWNLOAD_URL, message, type Project, query, REPO_URL, useApi, WEB } from "./api";
 import { Icon } from "./icons";
 import { useNav } from "./nav";
+import { type Activity, Work } from "./Work";
 import { Failure, Loading, num, useTheme } from "./ui";
 
 interface Listing { path: string; parent: string | null; entries: { name: string; path: string; repo: boolean; archive: boolean }[] }
 interface Game { name: string; path: string; store: string }
-type Step = { text: string; done?: number; total?: number };
-type Open = (work: (tell: (text: string, done?: number, total?: number) => void) => Promise<{ id: number; note?: string } | null>) => Promise<void>;
+type Step = { done?: number; total?: number; activity: Activity };
+type Open = (work: (tell: (text: string, done?: number, total?: number, what?: string) => void) => Promise<{ id: number; note?: string } | null>) => Promise<void>;
 
 const EXAMPLES: [string, string, string][] = [
   ["Un juego 3D", "Godot, disparos en tercera persona", "https://github.com/gdquest-demos/godot-4-3d-third-person-controller"],
@@ -22,7 +23,7 @@ export function Home({ projects, missing, onAdded }: { projects: Project[]; miss
   const [error, setError] = useState("");
   const open: Open = async (work) => {
     setError("");
-    try { const r = await work((text, done, total) => setStep({ text, done, total })); if (r) onAdded(r.id, r.note); } catch (e) { setError(message(e)); } finally { setStep(null); }
+    try { const r = await work((text, done, total, what) => setStep((s) => next(s, text, done, total, what))); if (r) onAdded(r.id, r.note); } catch (e) { setError(message(e)); } finally { setStep(null); }
   };
   return (
     <main className="home">
@@ -39,9 +40,17 @@ export function Home({ projects, missing, onAdded }: { projects: Project[]; miss
   );
 }
 
-const Busy = ({ text, done, total }: Step) => (
-  <div className="opener busy" role="status"><b>{text}…</b>{total ? <><progress value={done} max={total} aria-label="Progreso" /><span>{num(done)} de {num(total)}</span></> : done ? <span>{num(done)} archivos</span> : <progress aria-label="Progreso" />}</div>
-);
+/** Añade un aviso a lo ya contado: si cambia el texto, el paso anterior queda hecho. */
+export function next(s: Step | null, text: string, done?: number, total?: number, what?: string): Step {
+  const old = s?.activity ?? { steps: [], lines: [] };
+  const same = old.steps.at(-1)?.name === text;
+  const note = done ? (total ? `${num(done)} de ${num(total)}` : `${num(done)} archivos`) : "";
+  const steps = [...(same ? old.steps.slice(0, -1) : old.steps.map((x) => ({ ...x, state: "done" as const }))), { name: text, note, state: "now" as const }];
+  const lines = what ? [...(same ? old.lines : []), { text: what, detail: "" }].slice(-9) : same ? old.lines : [];
+  return { done, total, activity: { steps, lines } };
+}
+
+const Busy = ({ done, total, activity }: Step) => <div className="opener busy"><Work title="Abriendo el proyecto" activity={activity} done={done} total={total} /></div>;
 
 function LocalOpen({ open }: { open: Open }) {
   const [source, setSource] = useState("");

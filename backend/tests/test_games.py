@@ -7,7 +7,7 @@ import pytest
 
 from codeintel.analyzers import default_registry
 from codeintel.ingestion import installed
-from codeintel.services.replicate import ReplicateBody, code, split, steps, tokens
+from codeintel.services.replicate import ReplicateBody, code, short, split, steps, tokens
 
 UNITY_SCENE = """%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
@@ -273,9 +273,10 @@ def test_unity_replica_has_positions_and_sizes(services, analyze, tmp_path):
 
 
 def test_steps_of_long_functions_keep_what_decides():
-    lines = ["def f(", "    a,", "):", *(f"    paso_{chr(97 + i % 26)}()" for i in range(50)), "    if a > 7:", "        return a * 1.5"]
+    lines = ["def f(", "    a,", "):", *(f"    paso_{chr(97 + i % 26)}()" for i in range(100)), "    if a > 7:", "        return a * 1.5"]
     assert (
-        steps(lines, 1, len(lines), [])[:2] == ["if a > 7:", "    return a * 1.5"] and "50 pasos más" in steps(lines, 1, len(lines), [])[-1]
+        steps(lines, 1, len(lines), [])[:2] == ["if a > 7:", "    return a * 1.5"]
+        and "100 pasos más" in steps(lines, 1, len(lines), [])[-1]
     )
     assert steps(["int f(int a) {", "  // nada", "  return a + 2;", "}"], 1, 4, []) == ["return a + 2;"]
     assert steps(["def g():", "    x = 1", "    def h():", "        y = 2", "    return x"], 1, 5, [(3, 4)]) == ["x = 1", "return x"]
@@ -309,3 +310,104 @@ def test_nothing_of_a_godot_scene_is_lost_on_the_way(services, analyze, tmp_path
     )
     assert "onready var texto := $Texto" in text and "frase 29" in text and "ave.png (34×24 px)" in text
     assert "    if n > 2:\n        pass\n    texto.hide()" in text and "nada()" in text.split("texto.hide()")[1].split("pass")[0]
+
+
+def test_steps_never_change_what_the_code_does():
+    """Fallos reales al rehacer juegos de Unity: órdenes borradas por llamarse «log…», un aviso quitado tras un `else` y funciones de una línea."""
+    body = [
+        "void F() {",
+        "    logic.gameOver();",
+        "    if (a)",
+        "        Debug.Log(a);",
+        "    else",
+        "        Debug.Log(b);",
+        "    Abrir();",
+        "}",
+    ]
+    assert steps(body, 1, len(body), []) == ["logic.gameOver();", "if (a)", "    { }", "else", "    { }", "Abrir();"]
+    assert short(["float Doble(int a) => a * 2f;"], 1, 1) == "float Doble(int a) => a * 2f;"
+    assert short(["void Start()", "{", "    // nada", "}"], 1, 4) == "void Start() { }"
+    assert short(["void F()", "{", "    G();", "}"], 1, 4) == "" and short(["int f();"], 1, 1) == ""
+
+
+G = {k: k * 32 for k in "bcdef"}
+UNITY_FULL = {
+    **UNITY,
+    "Assets/Nivel1.unity": UNITY_SCENE.replace("  velocidad: 7.5\n", f"  velocidad: 7.5\n  bala: {{fileID: 90, guid: {G['b']},\n    type: 3}}\n  marcador: {{fileID: 42}}\n  caras:\n  - {{fileID: 21300002, guid: {G['c']}, type: 3}}\n  meta: {{fileID: 0}}\n")
+    .replace("  m_Name: Heroe\n", "  m_Layer: 8\n  m_Name: Heroe\n")
+    + "--- !u!1 &40\nGameObject:\n  m_Layer: 5\n  m_Name: Fin\n  m_IsActive: 0\n"
+    "--- !u!224 &41\nRectTransform:\n  m_GameObject: {fileID: 40}\n  m_Father: {fileID: 0}\n  m_AnchorMin: {x: 0, y: 1}\n"
+    "--- !u!114 &42\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Script: {fileID: 11500000, guid: 5f7201a12d95ffc409449d95f23cf332, type: 3}\n"
+    "  m_Color: {r: 1, g: 1, b: 1, a: 1}\n  m_FontData:\n    m_FontSize: 48\n    m_Alignment: 4\n  m_Text: 'Fin: \\n\n    it''s over'\n"
+    "--- !u!114 &43\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Script: {fileID: 1392445389, guid: f70555f144d8491a825f0804e09c671c, type: 3}\n"
+    "  m_OnClick:\n    m_PersistentCalls:\n      m_Calls:\n      - m_Target: {fileID: 13}\n        m_MethodName: Reiniciar\n        m_Mode: 3\n        m_Arguments:\n          m_IntArgument: 2\n"
+    f"--- !u!1001 &50\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {{fileID: 11}}\n    m_Modifications:\n    - target: {{fileID: 1, guid: {G['b']}}}\n      propertyPath: m_LocalPosition.x\n      value: 4\n"
+    f"      objectReference: {{fileID: 0}}\n  m_SourcePrefab: {{fileID: 100100000, guid: {G['b']}, type: 3}}\n",
+    "Assets/Bala.prefab": "%YAML 1.1\n--- !u!1001 &1\nPrefab:\n  m_ParentPrefab: {fileID: 0}\n--- !u!1 &90\nGameObject:\n  m_Name: Bala\n--- !u!50 &91\nRigidbody2D:\n  m_GameObject: {fileID: 90}\n  m_AngularDrag: 0.05\n  m_Constraints: 4\n  m_PropiedadNueva: 7\n",
+    "Assets/Bala.prefab.meta": f"guid: {G['b']}\n",
+    "Assets/cara.png.meta": f"guid: {G['c']}\nTextureImporter:\n  fileIDToRecycleName:\n    21300002: cara_1\n  spriteMode: 1\n  spritePixelsToUnits: 16\n  textureSettings:\n    filterMode: 0\n  textureType: 8\n",
+    "Assets/Bote.physicsMaterial2D": "%YAML 1.1\n--- !u!62 &6200000\nPhysicsMaterial2D:\n  m_Name: Bote\n  friction: 0\n  bounciness: 0.5\n",
+    "Assets/Correr.anim": f"%YAML 1.1\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Correr\n  m_PPtrCurves:\n  - curve:\n    - time: 0\n      value: {{fileID: 21300002, guid: {G['c']}, type: 3}}\n    attribute: m_Sprite\n    path: \n  m_SampleRate: 12\n  m_AnimationClipSettings:\n    m_StopTime: 0.5\n    m_LoopTime: 1\n",
+    "Assets/Correr.anim.meta": f"guid: {G['d']}\n",
+    "Assets/Heroe.controller": f"%YAML 1.1\n--- !u!91 &1\nAnimatorController:\n  m_AnimatorParameters:\n  - m_Name: vel\n    m_Type: 1\n    m_DefaultFloat: 0\n--- !u!1102 &2\nAnimatorState:\n  m_Name: Quieto\n  m_Transitions:\n  - {{fileID: 4}}\n"
+    f"--- !u!1102 &3\nAnimatorState:\n  m_Name: Corre\n  m_Motion: {{fileID: 7400000, guid: {G['d']}, type: 2}}\n--- !u!1101 &4\nAnimatorStateTransition:\n  m_Conditions:\n  - m_ConditionMode: 3\n    m_ConditionEvent: vel\n    m_EventTreshold: 0.1\n  m_DstState: {{fileID: 3}}\n  m_TransitionDuration: 0\n",
+    "ProjectSettings/TagManager.asset": "%YAML 1.1\nTagManager:\n  tags: []\n  layers:\n" + "".join(f"  - {n}\n" for n in ["Default", "", "", "", "", "UI", "", "", "Heroes", *[""] * 23]),
+    "ProjectSettings/Physics2DSettings.asset": "%YAML 1.1\nPhysics2DSettings:\n  m_Gravity: {x: 0, y: -20}\n  m_LayerCollisionMatrix: " + "ffffffff" * 8 + "fffeffff" + "ffffffff" * 23 + "\n",
+    "ProjectSettings/InputManager.asset": "%YAML 1.1\nInputManager:\n  m_Axes:\n  - serializedVersion: 3\n    m_Name: Horizontal\n    positiveButton: right\n  - serializedVersion: 3\n    m_Name: Fire1\n    positiveButton: left ctrl\n",
+    "Assets/Scripts/Player.cs": "using UnityEngine;\nnamespace Aventura {\npublic class Player : MonoBehaviour {\n  void Update() {\n    if (Input.GetKeyDown(KeyCode.Space) || Input.GetAxis(\"Horizontal\") > 0) Saltar();\n  }\n}\n}\n",
+}  # fmt: skip
+
+
+def test_nothing_of_a_unity_scene_is_lost_on_the_way(services, analyze, tmp_path):
+    text = contract(services, *analyze(tmp_path / "juego", UNITY_FULL)[1:])
+    row = {name: next(ln for ln in text.splitlines() if ln.startswith(f"- **{name}**")) for name in ("Heroe", "Fin", "Bala")}
+    assert "capa Heroes" in row["Heroe"] and "bala = Assets/Bala.prefab" in row["Heroe"] and "marcador = `Fin`" in row["Heroe"], (
+        "conexiones del inspector"
+    )
+    assert "caras = [Assets/cara.png «cara_1»]" in row["Heroe"] and "meta = vacío" in row["Heroe"]
+    assert (
+        "(Text, Button)" in row["Fin"]
+        and "empieza desactivado" in row["Fin"]
+        and "tamaño de letra = 48" in row["Fin"]
+        and "(MiddleCenter)" in row["Fin"]
+    )
+    assert "it's over" in row["Fin"] and "color" not in row["Fin"], "el texto partido en líneas se une y el blanco de fábrica no se repite"
+    assert "- `Fin`.onClick → `Heroe`.Reiniciar() con 2" in text
+    assert "dentro de `Heroe`, copia de `Assets/Bala.prefab`" in row["Bala"] and "posición = x = 4" in row["Bala"]
+    prefab = text.split("## Prefabricado `Bala`")[1]
+    assert (
+        "sin nombre" not in prefab
+        and "ejes bloqueados = 4 (giro)" in prefab
+        and "propiedadNueva = 7" in prefab
+        and "freno de giro" not in prefab
+    )
+    assert "`gravedad 2D`: (0, -20)" in text and "`capas que no chocan en 2D`: Heroes y Heroes" in text and "8 Heroes" in text
+    assert "`Bote` (Material físico): friction = 0; bounciness = 0.5" in text and "píxeles por unidad = 16; filtro = Point" in text
+    assert "0s Assets/cara.png «cara_1»" in text and "Quieto → Corre = vel > 0.1" in text and "estado Corre = Assets/Correr.anim" in text
+    assert "**Teclas que lee Player.cs**: Space" in text and "**Horizontal**: right" in text and "Fire1" not in text, (
+        "solo los controles que el código usa"
+    )
+    assert "using UnityEngine;\n// Todo va dentro de: namespace Aventura" in text
+
+
+def test_unity_scenes_saved_as_binary_are_announced(services, analyze, tmp_path):
+    p, r = analyze(tmp_path / "juego", {**UNITY, "Assets/Nivel1.unity": b"\0\0\0\x01\0binario"})[1:]
+    out = services.replicate.build(p, r, ReplicateBody())
+    assert any("Force Text" in w and "Nivel1.unity" in w for w in out["warnings"])
+
+
+def test_the_waiting_screen_tells_what_is_really_happening(services, analyze, tmp_path):
+    seen = []
+    update = services.store.update_run
+
+    def spy(rid, **kw):
+        update(rid, **kw)
+        seen.append(services.indexer.activity(rid))
+
+    services.store.update_run, services.indexer.beat = spy, -1
+    _, r = analyze(tmp_path / "juego", UNITY)[1:]
+    lines = {x["text"]: x["detail"] for a in seen for x in a["lines"]}
+    assert lines["Assets/Nivel1.unity"] == "escena, 1 objeto" and lines["Assets/Scripts/Player.cs"].startswith("C#, 1 función, 1 clase")
+    last = seen[-1]["steps"]
+    assert [s["state"] for s in last] == ["done"] * 5 + ["now"] and last[2]["note"] == "Juego · Unity, 1 escena"
+    assert services.indexer.activity(r["id"]) is None, "al terminar no queda nada en memoria"

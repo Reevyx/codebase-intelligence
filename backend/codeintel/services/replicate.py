@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 from pathlib import PurePosixPath
+from textwrap import dedent
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -36,9 +37,9 @@ FENCE = {
     "rust": "rust",
 }
 OBJECT_LIMIT = 60
-STEPS = 40  # líneas por función en «estructura»; una función más larga se resume con las que fijan valores o condiciones
+STEPS = 80  # líneas por función en «estructura»; una función más larga se resume con las que fijan valores o condiciones
 NOISE = re.compile(
-    r"^(?:#|//|/\*|\*|--|\"\"\"|\'\'\'|[\])}{;,]*$|pass$|(?:print|console\.\w+|log\w*\.\w+|Debug\.Log\w*|System\.out\.print\w*)\b)"
+    r"^(?:#|//|/\*|\*|--|\"\"\"|\'\'\'|[;,]*$|pass$|(?:print|console\.\w+|(?:log|logger|logging)\.\w+|Debug\.Log\w*|System\.out\.print\w*)\b)"
 )
 TELLING = re.compile(
     r"\d|[\"'`]|\b(?:if|elif|else|for|foreach|while|match|switch|case|return|raise|throw|emit\w*|await|yield)\b|[^=!<>]=[^=]"
@@ -315,6 +316,10 @@ class ReplicateService:
             return "Sin funciones ni clases reconocidas: contiene datos, estilos o instrucciones sueltas."
         lines = text.split("\n") if text else []
         out: list[str] = [ln for ln in lines if re.match(r"(?:@tool|extends|class_name)\b", ln)] if language == "gdscript" else []
+        if language == "csharp":
+            out += [ln.strip() for ln in lines if re.match(r"\s*(?:global\s+)?using\s+[\w.= ]+;", ln)]
+            if spaces := list(dict.fromkeys(m[1] for ln in lines if (m := re.match(r"\s*namespace\s+([\w.]+)", ln)))):
+                out.append(f"// Todo va dentro de: namespace {', '.join(spaces)}")
         named = " ".join(out)
         covered = 0
         for s in symbols:
@@ -327,7 +332,8 @@ class ReplicateService:
             # los tipos de datos se copian enteros: su forma es el contrato
             shape = s["kind"] in {"interface", "type", "enum", "variable"}
             if shape and lines and s["end_line"] - s["line"] < 60:
-                out += [pad + ln.strip() if s["parent"] else ln for ln in lines[s["line"] - 1 : s["end_line"]]]
+                block = lines[s["line"] - 1 : s["end_line"]]
+                out += [pad + ln.strip() for ln in block] if s["parent"] else dedent("\n".join(block)).split("\n")
                 covered = s["end_line"]
             else:
                 if not (language == "gdscript" and s["kind"] == "class" and not s["parent"] and flat):
@@ -336,6 +342,10 @@ class ReplicateService:
                         if shape and s["end_line"] - s["line"] >= 60
                         else ""
                     )
+                    whole = short(lines, s["line"], s["end_line"]) if s["kind"] in {"function", "method"} else ""
+                    if whole and len(whole) > len(s["signature"]) + 2:
+                        out.append(pad + whole)  # cabe en una línea: su contenido iba junto a la firma
+                        continue
                     out.append(pad + (s["signature"] or s["qualname"]) + cut)
                 if lines and s["kind"] in {"function", "method"}:
                     inner = [(x["line"], x["end_line"]) for x in symbols if s["line"] < x["line"] and x["end_line"] <= s["end_line"]]
@@ -371,6 +381,11 @@ class ReplicateService:
         blocks: list[tuple[str, str]] = []
         if whole and (profile["inputs"] or profile["layers"] or profile["tags"] or profile["autoloads"] or profile.get("settings")):
             out = ["## Ajustes del juego", ""]
+            if (profile.get("engine") or {}).get("name") == "Unity":
+                out += [
+                    "Lo que no se menciona aquí, en las escenas o en los datos conserva el valor que Unity pone al crear el proyecto o al añadir el componente.",
+                    "",
+                ]
             out += (
                 ["### Controles", ""]
                 + [f"- **{one(i['action'], 80)}**: {', '.join(i['keys']) or 'sin tecla asignada'}" for i in profile["inputs"][:80]]
@@ -390,7 +405,8 @@ class ReplicateService:
             for r in profile["resources"][:150]:
                 out.append(
                     f"- `{r['name']}` ({PurePosixPath(r['script']).stem}): "
-                    + ", ".join(f"{k} = {v}" for k, v in list(r["values"].items())[:20])
+                    + "; ".join(f"{k} = {v}" for k, v in list(r["values"].items())[:60])
+                    + (f"; y {len(r['values']) - 60} valores más" if len(r["values"]) > 60 else "")
                 )
             blocks.append(("Datos del juego", "\n".join(out)))
         if whole and profile["assets"]:
@@ -406,6 +422,9 @@ class ReplicateService:
             "",
         ]
         shown = s["objects"][: OBJECT_LIMIT if detail != "idea" else 15]
+        shown = sorted(shown, key=lambda o: o.get("order", 0))  # en Unity, el orden decide qué tapa a qué
+        if detail != "idea":
+            out += [f"- `{x['name']}`: {x['value']}" for x in s.get("settings", [])] + ([""] if s.get("settings") else [])
         repeated = Counter(v for o in shown for vs in o["values"].values() for v in vs.values() if len(v) > 60)
         shared = {v: f"«{chr(65 + i)}»" for i, v in enumerate([v for v, n in repeated.items() if n > 1][:26])} if detail != "idea" else {}
         if shared:
@@ -418,6 +437,8 @@ class ReplicateService:
             line += f", dentro de `{inside}`" if inside and inside != "." else ""
             line += f", copia de `{o['prefab']}`" if o.get("prefab") else ""
             line += f", etiqueta {o['tag']}" if o.get("tag") else ""
+            line += f", capa {o['layer']}" if o.get("layer") else ""
+            line += ", empieza desactivado" if o.get("hidden") else ""
             line += f". Lleva {', '.join(f'`{p}`' for p in o['scripts'])}" if o["scripts"] else ""
             values = [
                 f"{PurePosixPath(who).stem + ': ' if who and i == 0 else ''}{k} = {shared.get(v, v)}" for who, vs in o["values"].items() for i, (k, v) in enumerate(vs.items())
@@ -489,7 +510,20 @@ class ReplicateService:
         out += [f"- [ ] `{r['method']} {r['path']}` responde igual que el original." for r in routes[:30]]
         if whole and (main := next((s for s in profile["scenes"] if s.get("main")), None)):
             out.append(f"- [ ] Al arrancar se abre la escena `{main['name']}`.")
-        out += [f"- [ ] El control **{one(i['action'], 60)}** funciona." for i in profile["inputs"][:15]] if whole else []
+        out += (
+            [
+                f"- [ ] El control **{one(i['action'], 60)}** funciona."
+                for i in profile["inputs"][:15]
+                if not i["action"].startswith("Teclas que lee")
+            ]
+            if whole
+            else []
+        )
+        out += (
+            ["- [ ] Todas las teclas de la lista de controles responden."]
+            if whole and any(i["action"].startswith("Teclas que lee") for i in profile["inputs"])
+            else []
+        )
         if self.insight.tests(rid)["files"]:
             out.append("- [ ] Hay pruebas automáticas para los comportamientos listados y todas pasan.")
         out.append("- [ ] El programa arranca desde cero siguiendo tus instrucciones.")
@@ -510,6 +544,7 @@ class ReplicateService:
             out.append(f"Licencia {lic['name']}: si publicas la réplica, cumple sus condiciones.")
         if profile["kind"] != "installed" and body.detail != "idea":
             out.append("Este texto lleva código del proyecto. Al pegarlo en una IA, se lo envías a ella.")
+        out += profile.get("notices", [])
         if omitted:
             out.append(f"{len(omitted)} archivos van solo con su estructura, porque no se pudo incluir su código.")
         return out
@@ -556,6 +591,19 @@ class ReplicateService:
         return out
 
 
+def short(lines: list[str], start: int, end: int) -> str:
+    """Una función escrita en una línea, o vacía, tal cual. Vacío si tiene cuerpo propio: de eso se ocupa `steps`."""
+    if not lines or end - start > 4 or steps(lines, start, end, []):
+        return ""
+    text = " ".join(re.sub(r"(^|\s)//.*$", "", ln).strip() for ln in lines[start - 1 : end])
+    text = re.sub(r"\s+", " ", text).strip()
+    return (
+        text
+        if re.search(r"=>\s*\S|\{.*\}$|:\s*\S+", text[text.rfind(")") if text.endswith("}") and "{ }" in text else 0 :]) and len(text) < 400
+        else ""
+    )
+
+
 def steps(lines: list[str], start: int, end: int, inner: list[tuple[int, int]]) -> list[str]:
     """Lo que hace una función, en sus propias palabras y en orden, sin comentarios ni avisos de depuración."""
     first, depth = start - 1, 0
@@ -571,6 +619,20 @@ def steps(lines: list[str], start: int, end: int, inner: list[tuple[int, int]]) 
     blocks = bool(re.search(r":\s*(?:#.*)?$", lines[first - 1])) if first else False  # Python y GDScript: un bloque no puede quedar vacío
     if not body:
         return ["pass"] if blocks else []
+    if not blocks:  # las llaves de la función ya las da su firma
+        body = body[1:] if body[0][1] == "{" else body
+        body = body[:-1] if body and body[-1][1] in {"}", "};", "})", "});", "end"} else body
+        if not body:
+            return []
+        kept = {i for i, _ in body}
+        for i, ln in enumerate(
+            lines[first:end], first + 1
+        ):  # un aviso quitado tras un `if` sin llaves dejaría la instrucción siguiente dentro
+            if i not in kept and ln.strip() and NOISE.match(ln.strip()) and not ln.strip().startswith(("//", "/*", "*", "#")):
+                before = next((x for x in range(i - 1, first, -1) if lines[x - 1].strip() and not lines[x - 1].strip().startswith("//")), 0)
+                if before in kept and re.match(r"(?:\} )?(?:if|else|for|foreach|while)\b[^{;]*$", lines[before - 1].strip()):
+                    body.append((i, "{ }"))
+        body.sort()
     dents = [len(lines[i - 1]) - len(lines[i - 1].lstrip()) for i, _ in body]
     base, unit = min(dents), 1 if any(lines[i - 1].startswith("\t") for i, _ in body) else 4
     shown = [(ln, d) for (_, ln), d in zip(body, dents, strict=True)]

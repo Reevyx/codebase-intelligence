@@ -18,6 +18,7 @@ import { Pieces } from "./views/Pieces";
 import { Findings, TestsView } from "./views/Quality";
 import { Replicate } from "./views/Replicate";
 import { Report, SettingsView } from "./views/Report";
+import { Work } from "./Work";
 import { Versions } from "./views/Versions";
 
 export interface ViewProps { base: string; run: number; project: number }
@@ -44,6 +45,7 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
   const theme = useTheme();
   const picks = usePicks();
   const [active, setActive] = useState<Run | null>(null);
+  const [idle, setIdle] = useState(false);  // se sabe que no hay ni habrá análisis si no se pide
   const [error, setError] = useState("");
   const started = useRef(false);
   const run = project.last_run;
@@ -52,14 +54,15 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
     setActive({ phase: "Empezando", done: 0, total: 0 } as Run);
     try {
       const r = await analyze(project.id, "", setActive);
+      if (r.status !== "done") setIdle(true);
       if (r.status !== "done" && r.status !== "cancelled") setError(r.error || "El análisis no terminó.");
       reload();
-    } catch (e) { setError(message(e)); } finally { setActive(null); }
+    } catch (e) { setIdle(true); setError(message(e)); } finally { setActive(null); }
   }, [project.id, reload]);
   useEffect(() => {  // un proyecto nuevo se analiza solo; si ya había un análisis en marcha, se retoma su progreso
     if (started.current) return;
     started.current = true;
-    api<Run[]>(`/projects/${project.id}/runs`).then((r) => { if (r.length === 0 || r.some((x) => x.status === "running" && x.ref === (project.settings.head ?? ""))) void start(); }, () => undefined);
+    api<Run[]>(`/projects/${project.id}/runs`).then((r) => { if (r.length === 0 || r.some((x) => x.status === "running" && x.ref === (project.settings.head ?? ""))) void start(); else setIdle(true); }, () => setIdle(true));
   }, [project.id, project.settings.head, start]);
 
   const base = `/projects/${project.id}`;
@@ -96,7 +99,7 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
         <button className="brand" onClick={() => nav.select(null)} title="Abrir otro proyecto"><span aria-hidden="true">←</span> Proyectos</button>
         <span className="project" title={project.root}><b>{q?.name ?? project.name}</b>{run?.meta.git && <small> {run.meta.git.branch} {run.meta.git.commit.slice(0, 8)}</small>}</span>
         {v && <SearchBox {...v} />}
-        {active ? <Progress run={active} /> : !WEB && run && <button onClick={start}>Volver a analizar</button>}
+        {active ? <Progress run={active} bare={!run} /> : !WEB && run && <button onClick={start}>Volver a analizar</button>}
         {theme}
       </header>
       <nav className="menu" aria-label="Secciones">
@@ -110,6 +113,7 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
         {note && <p className="banner">{note}</p>}
         {v ? <div className="view" key={`${nav.view}-${v.run}`}>{view(v)}</div>
           : active ? <First run={active} name={project.name} />
+          : !idle ? <Loading what="Abriendo el proyecto" />
           : <Empty title={`${project.name} está sin analizar`}><p className="muted">{project.root}</p><button className="primary" onClick={start}>Analizar</button></Empty>}
       </main>
       {inspecting && v && <Inspector {...v} />}
@@ -118,16 +122,16 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
 }
 
 const First = ({ run, name }: { run: Run; name: string }) => (
-  <div className="first" role="status"><h1>Leyendo {name}</h1><progress value={run.total ? run.done : undefined} max={run.total || undefined} aria-label="Progreso del análisis" />
-    <p>{run.phase || "Empezando"}{run.total > 0 && `: ${num(run.done)} de ${num(run.total)}`}</p><p className="muted">Solo se leen archivos. No se ejecuta nada ni sale nada de tu equipo.</p></div>
+  <div className="first"><Work title={`Leyendo ${name}`} activity={run.activity} done={run.done} total={run.total}><p className="muted">Solo se leen archivos. No se ejecuta nada ni sale nada de tu equipo.</p></Work></div>
 );
 
-function Progress({ run }: { run: Run }) {
+/** Con `bare` solo queda el botón: la pantalla de espera ya cuenta el progreso. */
+function Progress({ run, bare }: { run: Run; bare: boolean }) {
   const [stopping, setStopping] = useState(false);
   return (
-    <div className="progress" role="status">
-      <span>{run.phase}{run.total > 0 && run.phase.startsWith("Analizando") && ` ${num(run.done)} de ${num(run.total)}`}</span>
-      {run.total > 0 && <progress value={run.done} max={run.total} aria-label="Progreso del análisis" />}
+    <div className="progress" role={bare ? undefined : "status"}>
+      {!bare && <span>{run.phase}{run.total > 0 && run.phase.startsWith("Leyendo") && ` ${num(run.done)} de ${num(run.total)}`}</span>}
+      {!bare && run.total > 0 && <progress value={run.done} max={run.total} aria-label="Progreso del análisis" />}
       <button disabled={stopping} onClick={() => { setStopping(true); if (WEB) return window.location.replace(window.location.pathname); void api(`/runs/${run.id}/cancel`, { method: "POST" }).catch(() => setStopping(false)); }}>{stopping ? "Cancelando" : "Cancelar"}</button>
     </div>
   );

@@ -6,7 +6,9 @@ export interface Bundle {
   read: (path: string) => Promise<ArrayBuffer>; head: (path: string) => Promise<ArrayBuffer>;
   commit?: { sha: string; subject: string; date: string; branch: string }; note?: string;
 }
-export type Tell = (text: string, done?: number, total?: number) => void;
+export type Tell = (text: string, done?: number, total?: number, what?: string) => void;
+/** Cuenta cada archivo, pero no más de doce veces por segundo: dibujar también cuesta. */
+const paced = (tell: Tell): Tell => { let last = 0; return (...a) => { const t = performance.now(); if (t - last > 80) { last = t; tell(...a); } }; };
 const MAX_FILES = 100_000;
 const MAX_ZIP = 300_000_000;
 
@@ -26,6 +28,7 @@ async function walk(name: string, top: Item[], tell: Tell): Promise<Bundle> {
   const listing: [string, number][] = [];
   const ignores: Record<string, string> = {};
   const files = new Map<string, File>();
+  const step = paced(tell);
   const enter = async (items: Item[], prefix: string): Promise<void> => {
     const names = new Set(items.map((i) => i.name));
     const isUnity = names.has("Assets") && names.has("ProjectSettings");
@@ -35,7 +38,7 @@ async function walk(name: string, top: Item[], tell: Tell): Promise<Bundle> {
       files.set(prefix + i.name, f);
       listing.push([prefix + i.name, f.size]);
       if (i.name === ".gitignore") ignores[prefix + i.name] = await f.text();
-      if (listing.length % 400 === 0) tell("Recorriendo la carpeta", listing.length);
+      step("Recorriendo la carpeta", listing.length, undefined, prefix + i.name);
     });
     if (listing.length > MAX_FILES) throw new Error(`La carpeta tiene más de ${MAX_FILES.toLocaleString("es")} archivos. Elige una más concreta.`);
     for (const d of items.filter((i) => i.dir)) {
@@ -128,6 +131,7 @@ export async function fromGitHub(url: string, tell: Tell): Promise<Bundle> {
 export async function load(b: Bundle, tell: Tell): Promise<{ id: number; note: string }> {
   tell("Preparando el motor");
   const plan = await call<{ root: string; read: string[]; heads: string[]; dropped: number }>("plan", [b.name, JSON.stringify(b.listing), JSON.stringify(b.ignores), b.origin !== "local"]);
+  const step = paced(tell);
   let done = 0;
   let batch: [string, ArrayBuffer][] = [];
   let lost = 0;
@@ -137,10 +141,11 @@ export async function load(b: Bundle, tell: Tell): Promise<{ id: number; note: s
       const data = await b.read(p);  // fuera de push: `batch` puede haber cambiado durante la espera
       batch.push([p, data]);
     } catch (e) { if (++lost > 20) throw e; }
-    if (++done % 25 === 0) tell(b.origin === "local" ? "Leyendo archivos" : "Descargando archivos", done, plan.read.length);
+    step(b.origin === "local" ? "Copiando los archivos a la memoria" : "Descargando los archivos", ++done, plan.read.length, p);
     if (batch.length >= 100) await flush();
   });
   await flush();
+  if (plan.heads.length) tell("Midiendo las imágenes", 0, plan.heads.length);
   await pool(plan.heads, 8, async (p) => {
     const d = await b.head(p).catch(() => null);  // sin la cabecera solo falta un detalle: el proyecto se abre igual
     if (d) await call("head", [plan.root, p, d], [d]);
