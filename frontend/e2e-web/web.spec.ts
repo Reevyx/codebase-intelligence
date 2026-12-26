@@ -25,17 +25,21 @@ test("una carpeta del equipo se analiza sin que nada salga de él", async ({ pag
   await expect(page.locator(".intro h1")).toHaveText("shop", { timeout: 80_000 });
   await page.screenshot({ path: `${SHOTS}/vista.png` });
   await page.getByRole("button", { name: /Detalle técnico/ }).click();
-  for (const name of [...MORE, "Piezas", "Mapa", "Preguntar"]) {
+  for (const name of [...MORE, "Código explicado", "Mapa", "Preguntar"]) {
     await menu(page, name);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.waitForTimeout(500);
     await expect(page.locator(".failure, [role=alert]"), name).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/${name.replaceAll(" ", "-")}.png` });
   }
+  await menu(page, "Código explicado");
+  await page.locator(".outline button").nth(1).click();
+  await expect(page.locator(".explain .source, .filelist")).toBeVisible();
+  await menu(page, "Preguntar");
   await page.getByLabel("Pregunta", { exact: true }).fill("¿Quién usa `OrderService`?");
   await page.getByRole("button", { name: "Investigar" }).click();
   await expect(page.locator(".answer .evidence").first()).toBeVisible();
-  await menu(page, "Replicar");
+  await menu(page, "Replicar con IA");
   await expect(page.getByRole("heading", { level: 2, name: /Tu encargo está listo/ })).toBeVisible();
   expect(outside).toEqual([]);
 });
@@ -46,7 +50,7 @@ test("un ZIP se abre igual que la carpeta", async ({ page }) => {
   execFileSync("python", ["-I", "-c", "import shutil,sys; shutil.make_archive(sys.argv[1][:-4], 'zip', sys.argv[2])", zip, SHOP]);
   await page.getByLabel("Archivo ZIP").setInputFiles(zip);
   await expect(page.locator(".intro h1")).toHaveText(/tienda/, { timeout: 80_000 });
-  await expect(page.locator(".tile").first()).toBeVisible();
+  await expect(page.locator(".part").first()).toBeVisible();
 });
 
 for (const [i, name] of ["juego", "react", "fastapi"].entries())
@@ -54,8 +58,8 @@ for (const [i, name] of ["juego", "react", "fastapi"].entries())
     await page.locator(".card").nth(i).click();
     await expect(page.locator(".intro")).toBeVisible({ timeout: 80_000 });
     await page.screenshot({ path: `${SHOTS}/ejemplo-${name}.png` });
-    if (name === "juego") { await menu(page, "Juego"); await expect(page.getByText("Escenas (28)")).toBeVisible(); }
-    await menu(page, "Replicar");
+    if (name === "juego") { await menu(page, "Escenas y objetos"); await expect(page.getByText("Escenas (28)")).toBeVisible(); }
+    await menu(page, "Replicar con IA");
     await expect(page.getByRole("heading", { level: 2, name: /Tu encargo está listo/ })).toBeVisible();
     expect(outside.filter((u) => !/^https:\/\/(api\.github|raw\.githubusercontent)\.com\//.test(u))).toEqual([]);
   });
@@ -67,7 +71,7 @@ test("pantalla de teléfono sin desbordes", async ({ page }) => {
   await page.screenshot({ path: `${SHOTS}/movil-inicio.png` });
   await page.getByLabel("Carpeta del proyecto").setInputFiles(SHOP);
   await expect(page.locator(".intro")).toBeVisible({ timeout: 80_000 });
-  for (const name of ["Vista general", "Piezas", "Mapa", "Preguntar", "Replicar"]) {
+  for (const name of ["Resumen", "Código explicado", "Mapa", "Preguntar", "Replicar con IA"]) {
     await menu(page, name);
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${SHOTS}/movil-${name.replaceAll(" ", "-")}.png` });

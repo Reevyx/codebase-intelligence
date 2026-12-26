@@ -193,6 +193,17 @@ El código original y el de cada réplica se compilaron con las bibliotecas de U
 python benchmarks\replicas\unity.py ORIGINAL ENCARGO.md CARPETA_NUEVA -v
 ```
 
+## Explicaciones
+
+26 de diciembre de 2026. Una IA comparó 120 pasos elegidos al azar con la línea de la que salen, en nueve proyectos que no se usaron para escribir las reglas, salvo el de prueba.
+
+| Muestra | Correctos | Defectos |
+|---|---|---|
+| 60 pasos de 4 juegos | 58 | Una llamada hecha dentro de una condición figuraba como dependiente de ella; un `new` descrito como «pone en marcha» |
+| 60 pasos de 4 juegos y `fixtures/shop` | 59 | Una llave de más en un valor devuelto |
+
+Los tres defectos se corrigieron después; las cifras son anteriores a la corrección. En 32 de 349 funciones no se reconoció ningún paso y así se indica. La muestra no mide lo que las explicaciones **omiten**.
+
 ## Rendimiento
 
 Medido el 2026-12-25 con `test_perf.py`: Windows 11, 12 hilos, 15 GB de RAM, índice en disco USB exFAT.

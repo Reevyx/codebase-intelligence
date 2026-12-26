@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { analyze, api, type Capabilities, message, type Profile, type Project, query, type Run, type SymbolInfo, useApi, WEB } from "./api";
+import { analyze, api, type Capabilities, message, type Notes, type Profile, type Project, query, type Run, type SymbolInfo, useApi, WEB } from "./api";
 import { Home } from "./Home";
 import { Icon, type IconName } from "./icons";
 import { Inspector } from "./Inspector";
@@ -22,9 +22,9 @@ import { Work } from "./Work";
 import { Versions } from "./views/Versions";
 
 export interface ViewProps { base: string; run: number; project: number }
-export interface ProfileProps extends ViewProps { profile: Profile }
+export interface ProfileProps extends ViewProps { profile: Profile; notes?: Notes }
 
-const MAIN: [View, string, IconName][] = [["resumen", "Vista general", "vista"], ["piezas", "Piezas", "piezas"], ["juego", "Juego", "juego"], ["mapa", "Mapa", "mapa"], ["preguntar", "Preguntar", "preguntar"]];
+const MAIN: [View, string, IconName][] = [["resumen", "Resumen", "vista"], ["piezas", "Código explicado", "libro"], ["juego", "Escenas y objetos", "juego"], ["mapa", "Mapa", "mapa"], ["preguntar", "Preguntar", "preguntar"]];
 const MORE: [View, string][] = [["codigo", "Código"], ["detalles", "Cifras"], ["arquitectura", "Carpetas"], ["grafo", "Grafo"], ["rutas", "API y flujos"], ["diagnosticos", "Diagnósticos"], ["dependencias", "Dependencias"],
   ["pruebas", "Pruebas"], ["versiones", "Versiones"], ["informe", "Informe"], ["ajustes", "Ajustes"]];
 
@@ -69,6 +69,7 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
   const v = run && { base, run: run.id, project: project.id };
   const profile = useApi<Profile>(v ? `${base}/profile?${query({ run: v.run })}` : null);
   const q = profile.data;
+  const notes = useApi<Notes>(v && q?.pieces.length ? `${base}/explain?${query({ run: v.run })}` : null);
   const isGame = q?.kind === "game" || q?.kind === "installed" || !!q?.scenes.length;
   const technical = MORE.some(([id]) => id === nav.view);
   const [more, setMore] = useState(() => technical || localStorage.getItem("tecnico") === "1");
@@ -78,7 +79,7 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
     if (MAIN.some(([id]) => id === nav.view && id !== "preguntar") || nav.view === "replicar") {
       if (profile.error) return <Failure text={profile.error} retry={profile.reload} />;
       if (!q) return <Loading what="Ordenando las piezas" />;
-      const all = { ...p, profile: q };
+      const all = { ...p, profile: q, notes: notes.data };
       if (nav.view === "piezas") return <Pieces {...all} />;
       if (nav.view === "juego") return <Game {...all} />;
       if (nav.view === "mapa") return <PieceMap {...all} />;
@@ -96,16 +97,15 @@ function Workspace({ project, caps, reload, note }: { project: Project; caps?: C
   return (
     <div className={`shell${inspecting ? " inspecting" : ""}`}>
       <header className="top">
-        <button className="brand" onClick={() => nav.select(null)} title="Abrir otro proyecto"><span aria-hidden="true">←</span> Proyectos</button>
-        <span className="project" title={project.root}><b>{q?.name ?? project.name}</b>{run?.meta.git && <small> {run.meta.git.branch} {run.meta.git.commit.slice(0, 8)}</small>}</span>
+        <span className="project" title={project.root}><b>{q?.name ?? project.name}</b>{run?.meta.git && <small>{run.meta.git.branch} {run.meta.git.commit.slice(0, 8)}</small>}</span>
         {v && <SearchBox {...v} />}
-        {active ? <Progress run={active} bare={!run} /> : !WEB && run && <button onClick={start}>Volver a analizar</button>}
-        {theme}
+        <span className="top-end">{active ? <Progress run={active} bare={!run} /> : !WEB && run && <button onClick={start}>Volver a analizar</button>}{theme}</span>
       </header>
       <nav className="menu" aria-label="Secciones">
-        <button className="primary replicate" disabled={!run} aria-current={nav.view === "replicar" ? "page" : undefined} onClick={() => nav.go("replicar")}><Icon name="replicar" />Replicar{picks.ids.length > 0 && <span className="count" aria-label={`${picks.ids.length} elegidas`}>{picks.ids.length}</span>}</button>
+        <button className="brand" onClick={() => nav.select(null)} title="Abrir otro proyecto"><Icon name="atras" />Proyectos</button>
         <div>{MAIN.filter(([id]) => id !== "juego" || isGame).map(([id, name, icon]) => tab(id, name, icon))}</div>
-        <div className="more"><button className="more-head" aria-expanded={more} onClick={() => { localStorage.setItem("tecnico", more ? "0" : "1"); setMore(!more); }}>Detalle técnico <span aria-hidden="true">{more ? "▾" : "▸"}</span></button>
+        <button className="replicate" disabled={!run} aria-current={nav.view === "replicar" ? "page" : undefined} onClick={() => nav.go("replicar")}><Icon name="replicar" />Replicar con IA{picks.ids.length > 0 && <span className="count" aria-label={`${picks.ids.length} elegidas`}>{picks.ids.length}</span>}</button>
+        <div className="more"><button className="more-head" aria-expanded={more} onClick={() => { localStorage.setItem("tecnico", more ? "0" : "1"); setMore(!more); }}><Icon name="tecnico" />Detalle técnico</button>
           {more && MORE.filter(([id]) => !WEB || id !== "versiones").map(([id, name]) => tab(id, name))}</div>
       </nav>
       <main id="principal">

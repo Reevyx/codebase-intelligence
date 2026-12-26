@@ -27,7 +27,7 @@ test("abre y analiza un repositorio local", async ({ request }) => {
   await page.getByRole("button", { name: "Abrir", exact: true }).click();
   await expect(page.locator(".work-steps [aria-current=step]").first()).toBeVisible();  // la espera cuenta lo que hace
   await expect(page.locator(".intro h1")).toHaveText("shop", { timeout: 30_000 });  // se analiza solo
-  await expect(page.locator(".tile").first()).toBeVisible();
+  await expect(page.locator(".part").first()).toBeVisible();
   await shot(page, "01-vista");
   await page.getByRole("button", { name: /Detalle técnico/ }).click();
   await go(page, "Cifras", "Cifras del análisis");
@@ -35,11 +35,17 @@ test("abre y analiza un repositorio local", async ({ request }) => {
 });
 
 test("elige una pieza y copia el encargo para una IA", async () => {
-  await go(page, "Vista general", "shop");
-  await page.locator(".tile").first().click();
-  await expect(page.getByRole("heading", { level: 1, name: "Piezas" })).toBeVisible();
+  await go(page, "Resumen", "shop");
+  await page.locator(".part").first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Código explicado" })).toBeVisible();
   const title = await page.locator(".detail h2").textContent();
-  await page.getByRole("button", { name: "Replicar esta pieza" }).click();
+  await page.locator(".filelist button").first().click();
+  await expect(page.locator(".explain .source")).toBeVisible();
+  await page.locator(".fn").first().click();
+  await expect(page.locator(".code-side .cm-hit-first")).toBeVisible();  // la función señalada se ve en el código
+  await shot(page, "01a-lector");
+  await page.locator(".crumb").click();
+  await page.getByRole("button", { name: "Replicar esta parte" }).click();
   await expect(page.getByRole("heading", { level: 2, name: /Tu encargo está listo/ })).toBeVisible();
   await expect(page.locator(".choose input:checked")).toHaveCount(1);
   await page.getByRole("radio", { name: /Exacto/ }).check();
@@ -171,13 +177,13 @@ test("compara dos versiones", async () => {
 });
 
 test("tema oscuro y pantalla estrecha sin desbordes", async () => {
-  await go(page, "Vista general", "shop");
+  await go(page, "Resumen", "shop");
   const other = page.getByRole("button", { name: "Tema oscuro" });
   if (await other.isVisible()) await other.click();
   await go(page, "Carpetas", "Carpetas");
   await page.waitForTimeout(800);
   await shot(page, "13-oscuro");
-  await go(page, "Vista general", "shop");
+  await go(page, "Resumen", "shop");
   await page.setViewportSize({ width: 400, height: 850 });
   await page.locator(".inspector .close").click();
   await expect(page.locator(".inspector")).toHaveCount(0);

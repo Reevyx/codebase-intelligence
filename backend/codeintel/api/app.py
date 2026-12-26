@@ -34,6 +34,7 @@ from ..services import execution
 from ..services.compare import CompareService
 from ..services.content import ContentError, ContentService
 from ..services.execution import ExecutionError, ExecutionService
+from ..services.explain import ExplainService
 from ..services.graphs import GraphService
 from ..services.indexer import Indexer
 from ..services.insight import InsightService, to_markdown
@@ -61,6 +62,7 @@ class Services:
         self.content = ContentService(self.store, settings.max_file_bytes)
         self.execution = ExecutionService(self.store, self.graphs)
         self.pieces = PieceService(self.graphs, self.insight)
+        self.explain = ExplainService(self.graphs, self.pieces, self.content)
         self.replicate = ReplicateService(self.graphs, self.insight, self.pieces, self.content)
         self.research = ResearchService(WebClient(self.store, settings.http_timeout))
 
@@ -351,6 +353,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "pieces": s.pieces.pieces(run["id"]),
             "entrypoints": s.insight.entrypoints(run["id"])[:6],
         }
+
+    @app.get("/api/projects/{pid}/explain")
+    def explain(project: Project, run: Run, s: Svc, path: str = ""):
+        """Para qué sirve cada archivo o, con `path`, qué hace cada función de uno."""
+        if not path:
+            return s.explain.summary(project, run)
+        if path not in s.graphs.get(run["id"]).files:
+            raise HTTPException(404, "el archivo no pertenece al análisis")
+        return s.explain.file(project, run, path)
 
     @app.post("/api/projects/{pid}/replicate")
     def replicate(project: Project, run: Run, body: ReplicateBody, s: Svc):

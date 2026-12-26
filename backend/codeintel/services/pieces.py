@@ -43,6 +43,15 @@ SOFTWARE = {
     "character": ("Caracteres", ""), "action": ("Acciones", "Cambios y órdenes que se pueden dar"), "actions": ("Acciones", "Cambios y órdenes que se pueden dar"),
     "level": ("Niveles", ""), "levels": ("Niveles", ""), "world": ("Mundo", ""), "map": ("Mapa", ""), "game": ("Partida", ""), "scripts": ("Scripts", "Tareas y utilidades"), "effects": ("Efectos", ""), "effect": ("Efectos", ""),
 }  # fmt: skip
+# papel que cumple una pieza: da color y orden a la interfaz
+ROLES = {
+    "jugador": "player character input action actions camera", "mundo": "enemy enemies boss ai level levels world map spawn physics grenade weapon weapons combat bullet projectile item items coin health inventory",
+    "interfaz": "components pages views screens ui hud menu hooks styles i18n shader effect effects animation store", "sonido": "audio sound",
+    "datos": "models entities schemas db database storage save types", "api": "api routes routers controllers middleware network auth",
+    "logica": "services core game score quest dialogue tasks worker analyzers graph ingestion", "apoyo": "utils helpers lib common shared config cli security",
+}  # fmt: skip
+ROLE = {w: role for role, ws in ROLES.items() for w in ws.split()}
+ROLE_OF_LAYER = {"API": "api", "Datos": "datos", "Presentación": "interfaz", "Dominio y servicios": "logica", "Infraestructura": "apoyo"}
 LIFECYCLE = re.compile(
     r"(^|\.)(_ready|_init|_process|_physics_process|_input|_unhandled_input|_enter_tree|_exit_tree|_on_\w+|Start|Awake|Update|FixedUpdate|LateUpdate|OnEnable|OnDisable|BeginPlay|Tick|__init__|constructor|main)(#\d+)?$"
 )
@@ -105,7 +114,7 @@ class PieceService:
             for o in s["objects"]:
                 for p in o["scripts"]:
                     attached[p].add(s["name"])
-        out = []
+        out: list[dict[str, Any]] = []
         for i, (key, folder, paths) in enumerate(groups):
             word = key.split("#")[1] if "#" in key else PurePosixPath(folder).name.lower()
             title, hint = self._title(
@@ -113,11 +122,22 @@ class PieceService:
             )
             if not game and (word or PurePosixPath(folder).name.lower()) in SOFTWARE:
                 title, hint = SOFTWARE[word or PurePosixPath(folder).name.lower()]
+            if game and hint in OF_LAYER.values():
+                hint = ""  # las capas de una aplicación no describen un juego
             if key.endswith("#"):  # lo que no encajó en ninguna familia de su carpeta
-                title, hint = f"{title}: lo demás", ""
+                title, hint = f"{title}: otros", ""
+            if len(paths) == 1 and (
+                key.endswith("#") or word in {"scripts", "src", "source"} or folder.split("/")[-1].lower() in {"scripts", "source"}
+            ):
+                title, hint = PurePosixPath(paths[0]).stem, ""  # «Scripts» no dice nada de un archivo suelto
+            layer = layers.get(folder, {}).get("layer", "")
+            named = (word or folder.split("/")[-1].lower()) if not key.endswith("#") else PurePosixPath(folder).name.lower()
+            if not game and named in SOFTWARE:
+                named = ""
+            role = ROLE.get(named) or ("logica" if game else ROLE_OF_LAYER.get(layer, "logica"))
             symbols = [s for p in paths for c in g.children.get(f"file:{p}", []) if (s := g.symbols[c])["kind"] != "variable"]
             symbols.sort(key=lambda s: (-fan[s["id"]], s["kind"] not in {"class", "interface"}, -(s["end_line"] - s["line"])))
-            about, source = self._about(paths, docs, symbols)
+            about, source = self._about(sorted(paths, key=lambda p: -g.files[p].loc), docs, symbols)
             telling = [s for s in symbols if not LIFECYCLE.search(s["qualname"])]
             out.append(
                 {
@@ -127,7 +147,8 @@ class PieceService:
                     "hint": hint,
                     "about": about,
                     "about_from": source,
-                    "layer": layers.get(folder, {}).get("layer", "Sin clasificar"),
+                    "role": role,
+                    "layer": layer or "Sin clasificar",
                     "files": [
                         {"path": p, "loc": g.files[p].loc, "language": g.files[p].language}
                         for p in sorted(paths, key=lambda p: -g.files[p].loc)
@@ -154,7 +175,9 @@ class PieceService:
         repeated = Counter(p["title"] for p in out)
         for p in out:
             if repeated[p["title"]] > 1:
-                p["title"] += f" ({p['folder']})"
+                p["title"] += (
+                    f" ({self._where(p['folder'], [x['folder'] for x in out if x is not p and x['title'].split(' (')[0] == p['title']])})"
+                )
         return sorted(out, key=lambda p: (-len(p["used_by"]) - len(p["routes"]) - len(p["scenes"]), -p["loc"]))
 
     def _groups(self, rid: int) -> list[tuple[str, str, list[str]]]:
@@ -174,7 +197,7 @@ class PieceService:
         }  # «Rogue» en RogueItem, RogueSave…
         out: list[tuple[str, str, list[str]]] = []
         for folder, paths in sorted(folders.items()):
-            if len(paths) >= 8:
+            if len(paths) >= 6:
                 family: dict[str, list[str]] = defaultdict(list)
                 for p in paths:
                     family[self._family(p, prefix)].append(p)
@@ -186,6 +209,13 @@ class PieceService:
                     continue
             out.append((folder, folder, paths))
         return out
+
+    @staticmethod
+    def _where(folder: str, others: list[str]) -> str:
+        """La parte de la carpeta que la distingue de las demás: `_fdz` y no `Assets/_fdz/Scripts`."""
+        parts = folder.split("/")
+        alone = [p for p in parts if not any(p in o.split("/") for o in others)]
+        return alone[-1] if alone else folder
 
     @staticmethod
     def _family(path: str, prefix: set[str]) -> str:
@@ -215,9 +245,11 @@ class PieceService:
 
     @staticmethod
     def _about(paths: list[str], docs: dict[str, str], symbols: list[dict]) -> tuple[str, dict[str, Any] | None]:
-        for p in sorted(paths, key=lambda p: (not re.search(r"(__init__|index|mod|main)\.\w+$", p), p)):
+        """Lo que su autor escribió de la parte. Si solo describe un archivo, la frase dice de cuál habla."""
+        package = re.compile(r"(^|/)(__init__|index|mod)\.\w+$")
+        for p in sorted(paths, key=lambda p: not package.search(p)):  # `paths` llega de más a menos código
             if p in docs and len(line := first_line(docs[p])) > 15:
-                return line, {"path": p, "line": 1}
+                return line if len(paths) == 1 or package.search(p) else f"`{PurePosixPath(p).name}`: {line}", {"path": p, "line": 1}
         for s in symbols[:6]:
             if len(line := first_line(s["doc"])) > 20 and not TEMPLATE.search(line):
                 return f"{s['name']}: {line}", {"path": s["path"], "line": s["line"]}

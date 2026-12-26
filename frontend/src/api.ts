@@ -102,7 +102,7 @@ export interface GameObject {
 }
 export interface Scene { name: string; path: string; prefab: boolean; main?: boolean; total: number; objects: GameObject[]; signals?: { from: string; signal: string; to: string; method: string }[] }
 export interface Piece {
-  id: string; title: string; folder: string; hint: string; about: string; about_from: Evidence | null; layer: string; loc: number; symbols: number;
+  id: string; title: string; folder: string; hint: string; about: string; about_from: Evidence | null; layer: string; role?: "jugador" | "mundo" | "logica" | "interfaz" | "sonido" | "datos" | "api" | "apoyo"; loc: number; symbols: number;
   files: { path: string; loc: number; language: string }[]; main: { id: string; name: string; kind: string; path: string; used: number; doc: string }[];
   routes: { method: string; path: string }[]; scenes: string[]; uses: string[]; used_by: string[];
 }
@@ -114,6 +114,16 @@ export interface Profile {
   packages: { name: string; version: string }[]; resources: { name: string; path: string; script: string; values: Record<string, string> }[];
   assets: { kind: string; files: number; bytes: number; names: string[] }[]; middleware: { name: string; purpose: string; path: string }[];
   pieces: Piece[]; entrypoints: { path: string; line: number; name: string; detail: string }[];
+}
+/** Para qué sirve cada archivo, en una frase. `written`: la escribió quien hizo el código. */
+export interface Notes { files: Record<string, { what: string; written: boolean; functions_total: number }>; omitted: number }
+export interface ExplainedFunction {
+  id: string; name: string; owner: string; line: number; end_line: number; signature: string; doc: string; when: string; callers: { id: string; name: string }[];
+  does: { text: string; line: number; if: string; to: string | null; kind: string }[]; more: number; empty: boolean;
+}
+export interface Explained {
+  path: string; language: string; what: string; written: boolean; placed: { scene: string; object: string; prefab: string }[];
+  values: { name: string; line: number; value: string; edited: { object: string; value: string } | null }[]; functions: ExplainedFunction[]; functions_total: number;
 }
 export interface Replica { title: string; parts: { title: string; text: string; tokens: number }[]; tokens: number; files: number; pieces: string[]; omitted: { path: string; why: string }[]; warnings: string[] }
 

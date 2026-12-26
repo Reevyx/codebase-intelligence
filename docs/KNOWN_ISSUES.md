@@ -17,6 +17,13 @@
 - «Sin usos conocidos» es una lista de candidatos, no de código muerto.
 - Los renombrados aparecen como eliminado y añadido.
 
+## Explicaciones del código
+
+- Se reconocen acciones habituales de Unity y Godot, asignaciones, llamadas, valores devueltos y condiciones. Lo demás no aparece. En C# y GDScript se explica más que en el resto.
+- Una condición que termina con `return` no se menciona en los pasos siguientes, aunque dependan de ella.
+- «Hace X» describe lo que pide el código, no su intención ni si funciona bien.
+- En proyectos con más de 400 archivos, el resumen solo describe los mayores. Los demás se explican al abrirlos.
+
 ## Encargos para una IA
 
 - El encargo contiene casi todo lo de un juego pequeño de Godot, pero no se ha medido cuánto lo respeta cada IA. En Unity se comparó el texto de ocho juegos y se compiló su código, pero ninguna réplica se ha abierto en Unity. Con Unreal no se ha reconstruido ningún proyecto.

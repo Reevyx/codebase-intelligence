@@ -25,6 +25,7 @@ Origen (carpeta, archivo, commit)
 | `storage/db.py` | `Store`, única puerta a SQLite. |
 | `services/` | `indexer` ejecuta y cancela; `graphs` mantiene el grafo en memoria; `insight`, `qa`, `compare`, `findings` y `knowledge` construyen las respuestas. |
 | `services/pieces.py`, `services/replicate.py` | Dividen el proyecto en piezas con nombre comprensible y redactan el encargo para una IA, partido en mensajes. |
+| `services/explain.py` | Explica con reglas, sin IA, qué hace cada archivo y función, cuándo se ejecuta y quién la usa. Cada paso guarda su línea. |
 | `services/execution.py`, `services/trace.py` | Ejecutar pruebas en el entorno aislado, e interpretar la traza y contrastarla con el grafo. |
 | `sandbox/` | Programas que se envían a la distribución de WSL: preparación, ejecutor, sonda y trazador. El servidor no los importa. |
 | `research/` | Registros, OSV, GitHub y documentación, con un cliente protegido contra SSRF. |
@@ -76,7 +77,7 @@ La página publicada no tiene servidor. Un *worker* carga Python compilado a Web
 
 ## Interfaz (`frontend/src`)
 
-`nav.tsx` guarda todo el estado visible en la dirección: `#/{proyecto}/{vista}?at=ruta:línea&sym=id`. Por eso funcionan los enlaces y el botón Atrás. `api.ts` contiene los tipos y `useApi`. `App.tsx` es el armazón; `Inspector.tsx`, el panel derecho; `views/`, las secciones. `Home.tsx` es la portada y `picks.tsx` recuerda las piezas elegidas para replicar. El trazo de `Mark` indica la procedencia: continuo, discontinuo, punteado o hueco.
+`nav.tsx` guarda todo el estado visible en la dirección: `#/{proyecto}/{vista}?at=ruta:línea&sym=id`. Por eso funcionan los enlaces y el botón Atrás. `api.ts` contiene los tipos y `useApi`. `App.tsx` es el armazón; `Inspector.tsx`, el panel derecho; `views/`, las secciones. `Home.tsx` es la portada, `roles.tsx` da a cada papel su icono y color, y `picks.tsx` recuerda las piezas elegidas para replicar. El trazo de `Mark` indica la procedencia: continuo, discontinuo, punteado o hueco.
 
 ## Añadir un lenguaje
 

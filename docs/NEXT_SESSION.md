@@ -1,6 +1,6 @@
 # Próxima sesión
 
-**Tarea siguiente:** pegar un mismo encargo en varias IA y comparar cuánto lo respetan; necesita que la persona lo pegue o autorice el envío. También, abrir y jugar una réplica en Unity, que necesita su cuenta y su licencia. Con ocho juegos de Unity ya se comparó el texto y se compiló el código (`docs/TESTING.md`, «Réplicas»).
+**Tarea siguiente:** comparar lo que devuelva una IA con el original de Flappy Bird. El encargo ya está preparado y la persona lo pega; si autoriza el envío, repetirlo con varias IA. También, abrir y jugar una réplica en Unity, que necesita su cuenta y su licencia. Con ocho juegos de Unity ya se comparó el texto y se compiló el código (`docs/TESTING.md`, «Réplicas»).
 
 **Después:** en Python, seguir el tipo de los elementos de una colección: `for p in self.get_params()`. JavaScript, Go y Java ya lo hacen. La ejecución aislada sirve ahora para medirlo: ejecuta `click` y mira «Vistas solo al ejecutar».
 

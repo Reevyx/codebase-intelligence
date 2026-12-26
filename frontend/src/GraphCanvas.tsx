@@ -15,7 +15,7 @@ const paint = (n: GNode) => css(n.color?.match(/--[\w-]+/)?.[0] ?? groupVar(n.gr
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
 
 const sheet = (big: boolean) => [
-  { selector: "node", style: { label: "data(label)", "font-family": "Inter Variable, sans-serif", "font-size": big ? 17 : 11, color: css("--ink"), "background-color": "data(color)", width: "data(size)", height: "data(size)", "text-valign": "bottom", "text-margin-y": 4, "text-max-width": big ? "210px" : "150px", "text-wrap": "ellipsis", "min-zoomed-font-size": 7 } },
+  { selector: "node", style: { label: "data(label)", "font-family": "Figtree Variable, sans-serif", "font-size": big ? 17 : 11, color: css("--ink"), "background-color": "data(color)", width: "data(size)", height: "data(size)", "text-valign": "bottom", "text-margin-y": 4, "text-max-width": big ? "210px" : "150px", "text-wrap": "ellipsis", "min-zoomed-font-size": 7 } },
   { selector: "node.focus", style: { "border-width": 3, "border-color": css("--ink"), "font-weight": 700 } },
   { selector: "node:selected", style: { "border-width": 3, "border-color": css("--signal") } },
   { selector: "edge", style: { width: "data(width)", "line-color": css("--edge"), "target-arrow-color": css("--edge"), "target-arrow-shape": "triangle", "arrow-scale": 0.8, "curve-style": "bezier" } },

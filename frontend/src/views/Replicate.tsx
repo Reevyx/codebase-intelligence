@@ -46,7 +46,7 @@ export function Replicate({ base, run, profile: q, project }: ProfileProps) {
       <div className="split wide">
         <div className="options">
           {!installed && <fieldset><legend>Qué</legend>
-            <Tabs label="Qué replicar" value={choosing ? "piezas" : "todo"} onChange={(v) => setChoosing(v === "piezas")} items={[["todo", "Todo el proyecto"], ["piezas", "Solo algunas piezas"]]} />
+            <Tabs label="Qué replicar" value={choosing ? "piezas" : "todo"} onChange={(v) => setChoosing(v === "piezas")} items={[["todo", "Todo el proyecto"], ["piezas", "Solo algunas partes"]]} />
             {choosing && <div className="choose">{q.pieces.map((p) => <label key={p.id}><input type="checkbox" checked={picks.has(p.id)} onChange={() => picks.toggle(p.id)} />{p.title}<small>{plural(p.files.length, "archivo", "archivos")}</small></label>)}
               {main.length > 0 && <><h3>Escenas</h3>{main.slice(0, 60).map((s) => <label key={s.path}><input type="checkbox" checked={picks.has(`scene:${s.path}`)} onChange={() => picks.toggle(`scene:${s.path}`)} />{s.name}</label>)}</>}</div>}
           </fieldset>}
@@ -63,7 +63,7 @@ export function Replicate({ base, run, profile: q, project }: ProfileProps) {
             <p className="note">Si la IA dice que el mensaje es demasiado largo, elige «Corta».</p></fieldset>
         </div>
         <section className={`result${busy && out ? " stale" : ""}`} aria-label="Encargo" aria-busy={busy}>
-          {error ? <Failure text={error} /> : empty ? <p className="muted pad">Marca al menos una pieza o una escena.</p> : !out ? <Loading what="Preparando el encargo" /> : <Result key={JSON.stringify(out.parts.map((p) => p.tokens))} out={out} name={q.name} />}
+          {error ? <Failure text={error} /> : empty ? <p className="muted pad">Marca al menos una parte o una escena.</p> : !out ? <Loading what="Preparando el encargo" /> : <Result key={JSON.stringify(out.parts.map((p) => p.tokens))} out={out} name={q.name} />}
         </section>
       </div>
     </div>
@@ -87,7 +87,7 @@ function Result({ out, name }: { out: Replica; name: string }) {
     {failed && <Failure text="El navegador no dejó copiar. Usa «Descargar» o abre el mensaje y cópialo a mano." />}
     {out.warnings.map((w) => <p key={w} className="banner">{w}</p>)}
     <ol className="messages">{out.parts.map((p, i) => <li key={i} className={copied.includes(i) ? "done" : ""}>
-      <details><summary><span className="n" aria-hidden="true">{copied.includes(i) ? <Icon name="hecho" size={14} /> : i + 1}</span><b>{p.title}</b><small>unas {num(Math.max(100, Math.round((p.tokens * 0.6) / 100) * 100))} palabras</small></summary><pre tabIndex={0}>{p.text}</pre></details>
+      <details open={n === 1}><summary><span className="n" aria-hidden="true">{copied.includes(i) ? <Icon name="hecho" size={14} /> : i + 1}</span><b>{p.title}</b><small>unas {num(Math.max(100, Math.round((p.tokens * 0.6) / 100) * 100))} palabras</small></summary><pre tabIndex={0}>{p.text}</pre></details>
       {n > 1 && <button onClick={() => copy(i)} aria-label={`Copiar el mensaje ${i + 1}`}>{copied.includes(i) ? "Copiado" : "Copiar"}</button>}</li>)}</ol>
     {out.omitted.length > 0 && <details className="why"><summary>Archivos sin su código ({out.omitted.length})</summary><ul className="rows">{out.omitted.map((o) => <li key={o.path}><code>{o.path}</code><span className="muted">{o.why}</span></li>)}</ul></details>}
   </>;

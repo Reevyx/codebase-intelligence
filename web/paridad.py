@@ -29,11 +29,13 @@ for folder in map(lambda a: Path(a).resolve(), sys.argv[1:]):
             "archivos": r["meta"]["files"], "estados": r["meta"]["status"], "relaciones": r["meta"]["edges"], "símbolos": r["meta"]["symbols"],
             "perfil": s.pieces.profile(r["id"]), "piezas": s.pieces.pieces(r["id"]),
             "encargo": [x["text"] for x in s.replicate.build(p, r, ReplicateBody(detail="exacto"))["parts"]],
+            "explicación": s.explain.summary(p, r), "funciones": [s.explain.file(p, r, f) for f in list(s.explain.summary(p, r)["files"])[:5]],
         }  # fmt: skip
         m, q = web["meta"], web["profile"]
         there = {
             "archivos": m["files"], "estados": m["status"], "relaciones": m["edges"], "símbolos": m["symbols"],
             "perfil": {k: q[k] for k in here["perfil"]}, "piezas": q["pieces"], "encargo": [x["text"] for x in web["exacto"]["parts"]],
+            "explicación": web["explain"], "funciones": web["functions"],
         }  # fmt: skip
         diff = [k for k in here if json.loads(json.dumps(here[k])) != there[k]]
         bad += bool(diff)

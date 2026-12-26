@@ -1,4 +1,4 @@
-import "@fontsource-variable/inter";
+import "@fontsource-variable/figtree";
 import "@fontsource-variable/jetbrains-mono";
 import "./styles.css";
 import { StrictMode } from "react";

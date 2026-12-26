@@ -11,7 +11,8 @@ Actualizado: 2026-12-26.
 | Encargo para una IA: todo o por piezas, tres niveles de parecido | Seis juegos de Godot y ocho de Unity reconstruidos solo con el texto y comparados con el original. Tres de Godot se ejecutaron; los de Unity solo se compilaron (`docs/TESTING.md`). **No se ha medido cuánto lo respeta cada IA, ni se ha abierto una réplica en Unity, ni se ha reconstruido un proyecto de Unreal** |
 | Proyectos de Godot, Unity y Unreal | Proyectos públicos reales de cada motor y pruebas del servidor |
 | Reconocer juegos instalados | 12 juegos reales de Steam y Epic; en uno no se identificó el motor y así se indica |
-| Piezas, vista general y mapa | Navegador |
+| Resumen por papeles, mapa y partes | Navegador, en ordenador y teléfono, en claro y oscuro |
+| Código explicado: qué hace cada archivo y función, cuándo se ejecuta y quién la usa | 120 pasos al azar comparados con su línea (`docs/TESTING.md`), pruebas del servidor y navegador. **No se ha medido lo que omiten** |
 | Abrir carpeta | Navegador |
 | Abrir URL de Git | `pallets/click` y `expressjs/express` por la API |
 | Abrir archivo comprimido | Pruebas del servidor |

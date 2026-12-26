@@ -28,17 +28,32 @@ export function Home({ projects, missing, onAdded }: { projects: Project[]; miss
   return (
     <main className="home">
       <header className="home-head"><b>Codebase Intelligence</b><span>{WEB && <a href={REPO_URL}>Código fuente</a>}{theme}</span></header>
-      <h1>Entiende cualquier proyecto o juego y recréalo con una IA</h1>
-      <p className="lead">Elige una carpeta. Verás de qué piezas está hecho y podrás copiar un encargo listo para pegar en la IA que uses.</p>
+      <div className="home-start"><div>
+      <h1>Entiende para qué sirve cada parte de un proyecto o un juego</h1>
+      <p className="lead">Elige una carpeta. Te explica el código archivo por archivo y función por función, y prepara un encargo para que una IA lo recree.</p>
       {missing && !step && <p className="banner">{WEB ? "Ese proyecto ya no está abierto: la página olvida todo al recargar o cerrar la pestaña." : "Ese proyecto ya no existe. Elige otro."}</p>}
       {error && <Failure text={error} />}
       {step ? <Busy {...step} /> : WEB ? <WebOpen open={open} /> : <LocalOpen open={open} />}
+      </div><Sample /></div>
       {projects.length > 0 && <section><h2>Tus proyectos</h2><ul className="cards">{projects.map((p) => <li key={p.id}><button className="card" onClick={() => nav.select(p.id)}><b>{p.name}</b>
         <span>{p.last_run?.meta.label ?? "Sin analizar"}</span><small>{p.last_run ? `${num(p.last_run.meta.files)} archivos` : p.root}</small></button></li>)}</ul></section>}
       {WEB && <WebNotes />}
     </main>
   );
 }
+
+/** Muestra real de lo que se obtiene, con código de ejemplo. */
+const Sample = () => (
+  <figure className="sample">
+    <figcaption>Así se lee una función</figcaption>
+    <pre tabIndex={0} aria-label="Código de ejemplo"><span>{"void Update() {"}</span><span className="hl">{"  if (Input.GetKeyDown(KeyCode.Space))"}</span><span className="hl">{"    Instantiate(bala, transform.position);"}</span><span>{"  if (vidas <= 0)"}</span><span>{"    SceneManager.LoadScene(\"Fin\");"}</span><span>{"}"}</span></pre>
+    <div>
+      <p className="when"><Icon name="reloj" size={15} /><span>Sin parar: en cada fotograma</span></p>
+      <p><mark>Si pulsas espacio, hace aparecer una copia de <code>bala</code>.</mark></p>
+      <p>Si <code>{"vidas <= 0"}</code>, abre la escena «Fin».</p>
+    </div>
+  </figure>
+);
 
 /** Añade un aviso a lo ya contado: si cambia el texto, el paso anterior queda hecho. */
 export function next(s: Step | null, text: string, done?: number, total?: number, what?: string): Step {

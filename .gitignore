@@ -13,3 +13,5 @@ frontend/engine/
 release/
 ._*
 /sandbox/
+encargos/
+*.tsbuildinfo

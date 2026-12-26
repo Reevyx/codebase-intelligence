@@ -2,14 +2,15 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 import { App } from "./App";
-import type { Claim, FileInfo } from "./api";
+import type { Claim, FileInfo, Piece } from "./api";
 import { NavProvider, parseAt, parseHash, toHash } from "./nav";
 import { Claims, Rich } from "./ui";
 import { buildTree } from "./views/Explore";
 import { ResearchResult } from "./views/Dependencies";
 import { Execution } from "./views/Execution";
 import { PicksProvider } from "./picks";
-import { squarify } from "./Treemap";
+import { place } from "./views/PieceMap";
+import { Pieces } from "./views/Pieces";
 import { Replicate } from "./views/Replicate";
 import { next } from "./Home";
 import { Work } from "./Work";
@@ -121,14 +122,42 @@ describe("ejecución aislada", () => {
   });
 });
 
-test("el mapa de piezas ocupa todo el espacio sin solaparse ni salirse", () => {
-  const values = [500, 300, 120, 60, 20, 5];
-  const boxes = squarify(values, 800, 400);
-  boxes.forEach((b, i) => {
-    expect(b.w * b.h).toBeCloseTo((values[i]! / 1005) * 800 * 400, 3);
-    expect(b.x >= -1e-6 && b.y >= -1e-6 && b.x + b.w <= 800 + 1e-6 && b.y + b.h <= 400 + 1e-6).toBe(true);
-    for (const o of boxes.slice(i + 1)) expect(Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x) > 1e-6 && Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y) > 1e-6).toBe(false);
-  });
+test("el mapa pone a la izquierda lo que necesita y aguanta relaciones circulares", () => {
+  const piece = (id: string, uses: string[]) => ({ id, uses, title: id, files: [] }) as unknown as Piece;
+  const { at, edges, alone } = place([piece("a", ["b"]), piece("b", ["c"]), piece("c", ["b"]), piece("d", ["b"]), piece("solo", [])]);
+  expect(at.get("a")!.x).toBeLessThan(at.get("b")!.x);
+  expect(at.get("d")!.x).toBeLessThan(at.get("b")!.x);
+  expect(edges).toHaveLength(4);
+  expect(alone.map((p) => p.id)).toEqual(["solo"]);
+  const spots = [...at.values()].map((p) => `${p.x},${p.y}`);
+  expect(new Set(spots).size).toBe(4);
+});
+
+test("el mapa aparta lo que ya se deduce y baja de arriba abajo si hay muchos niveles", () => {
+  const piece = (id: string, uses: string[]) => ({ id, uses, title: id, files: [] }) as unknown as Piece;
+  const chain = place([piece("a", ["b", "e"]), piece("b", ["c"]), piece("c", ["d"]), piece("d", ["e"]), piece("e", [])]);
+  expect([...chain.implied]).toEqual(["a\ne"]);
+  expect(chain.edges).toHaveLength(5);  // no se pierde: se enseña al señalar la parte
+  expect(chain.down && chain.at.get("a")!.y < chain.at.get("e")!.y).toBe(true);
+});
+
+test("el lector explica cada función, dice de dónde sale y lleva a sus líneas", async () => {
+  const text = "using UnityEngine;\npublic class Nave {\n  void Update() {\n    if (vidas <= 0)\n      Morir();\n  }\n  void Morir() { }\n}\n";
+  const fn = (name: string, line: number, end_line: number, more: object) => ({ id: `sym:Nave.cs::Nave.${name}`, name, owner: "Nave", line, end_line, signature: "", doc: "", when: "", callers: [], does: [], more: 0, empty: false, ...more });
+  const profile = { kind: "game", name: "Naves", scenes: [], pieces: [{ id: "p", title: "Jugador", role: "jugador", folder: "", loc: 8, files: [{ path: "Nave.cs", loc: 8, language: "csharp" }], uses: [], used_by: [], scenes: [], routes: [] }] } as unknown as Profile;
+  server([
+    ["/projects/1/explain", { path: "Nave.cs", language: "csharp", what: "Lleva la cuenta de `vidas`.", written: false, placed: [], values: [], functions_total: 2, functions: [
+      fn("Update", 3, 6, { when: "Sin parar: en cada fotograma", does: [{ text: "Pone en marcha `Morir`", line: 5, if: "si `vidas <= 0`", to: "sym:Nave.cs::Nave.Morir", kind: "llama" }] }),
+      fn("Morir", 7, 7, { callers: [{ id: "sym:Nave.cs::Nave.Update", name: "Update" }], empty: true })] }],
+    ["/projects/1/file", { path: "Nave.cs", text, language: "csharp", loc: 8, notice: "" }],
+  ]);
+  window.location.hash = "#/1/piezas?pieza=p&archivo=Nave.cs";
+  mount(<PicksProvider project={1}><Pieces project={1} base="/projects/1" run={7} profile={profile} /></PicksProvider>);
+  expect(await screen.findByText("Deducido de lo que hace el código.")).toBeTruthy();
+  expect(screen.getByText(/Sin parar: en cada fotograma/)).toBeTruthy();
+  expect(screen.getByText("Está vacía: no hace nada.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Ir a Morir" }));
+  await waitFor(() => expect(document.querySelector(".cm-hit-first")?.textContent).toContain("void Morir"));
 });
 
 test("el encargo pide solo las piezas marcadas y se copia mensaje a mensaje", async () => {
@@ -142,8 +171,8 @@ test("el encargo pide solo las piezas marcadas y se copia mensaje a mensaje", as
   await user.click((await screen.findAllByRole("button", { name: "Copiar el mensaje 1" }))[0]!);
   expect(await navigator.clipboard.readText()).toBe("mensaje 1");
   expect(calls.at(-1)!.body).toMatchObject({ targets: [], detail: "estructura" });
-  await user.click(screen.getByRole("button", { name: "Solo algunas piezas" }));
-  expect(screen.getByText(/Marca al menos una pieza/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Solo algunas partes" }));
+  expect(screen.getByText(/Marca al menos una parte/)).toBeTruthy();
   await user.click(screen.getByRole("checkbox", { name: /Enemigos/ }));
   await user.click(screen.getByRole("radio", { name: /Exacto/ }));
   await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ targets: ["b"], detail: "exacto" }));

@@ -35,3 +35,7 @@
 | 31 | «Estructura» incluye los pasos de cada función | Sin ellos, la réplica inventaba velocidades, reglas y direcciones | El encargo es más largo y se parece más al código original |
 | 32 | De una escena de Unity se cuenta todo lo cambiado en el editor y solo se callan los valores de fábrica | Una lista de propiedades «interesantes» perdía conexiones, textos y capas | Hay que mantener la lista de valores de fábrica; los encargos son más largos |
 | 33 | La pantalla de espera enseña los pasos y archivos reales, guardados solo en memoria | Se ve qué hace el programa sin escribir más en el disco | Al terminar no queda registro de ese detalle |
+| 34 | Las explicaciones de cada archivo y función se deducen con reglas, sin IA | Son repetibles, funcionan sin conexión, cada frase enlaza a su línea y no se envía nada | Solo se explica lo que las reglas reconocen; el tono es más seco |
+| 35 | La frase de una parte con varios archivos nombra el archivo del que sale | Mostrar la descripción de un archivo como si fuera la de toda la parte engañaba | Frases algo más largas |
+| 36 | Partes agrupadas por papel (jugador, mundo, reglas, datos…) con un color fijo, en vez de rectángulos por tamaño | El tamaño no explica para qué sirve algo | Ya no se ve de un vistazo qué parte tiene más código |
+| 37 | El mapa oculta las flechas que se deducen de otras y las enseña al señalar una parte | Con todas a la vez no se seguía ninguna | Hay que pasar por la parte para ver todas sus relaciones |
